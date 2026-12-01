@@ -101,10 +101,24 @@ final class ExecutionController extends ControllerBase {
   }
 
   /**
+   * Lists the task thread, or an empty page when it does not exist yet.
+   */
+  public function taskMessages(Request $request, string $workspace_id, string $task_id): JsonResponse {
+    return new JsonResponse($this->commands->taskMessages($request, $workspace_id, $task_id));
+  }
+
+  /**
    * Appends a message.
    */
   public function createMessage(Request $request, string $workspace_id, string $thread_id): JsonResponse {
     return $this->stored($this->commands->createMessage($request, $workspace_id, $thread_id));
+  }
+
+  /**
+   * Appends a message to a task, creating the thread on the first post.
+   */
+  public function createTaskMessage(Request $request, string $workspace_id, string $task_id): JsonResponse {
+    return $this->stored($this->commands->createTaskMessage($request, $workspace_id, $task_id));
   }
 
   /**

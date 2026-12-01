@@ -104,7 +104,7 @@ class McpAdapterHttpTest extends BrowserTestBase {
     $this->assertStringNotContainsString($issued->token, $opened['stderr']);
     $replies = $this->replies($opened['stdout']);
     $this->assertSame('2024-11-05', $replies[1]['result']['protocolVersion']);
-    $this->assertCount(16, $replies[2]['result']['tools']);
+    $this->assertCount(25, $replies[2]['result']['tools']);
     $this->assertSame(-32602, $replies[3]['error']['code']);
     $this->assertContains($taskId, array_column($replies[4]['result']['structuredContent']['data'], 'id'));
     $claim = $replies[5]['result']['structuredContent']['data'];
@@ -157,6 +157,163 @@ class McpAdapterHttpTest extends BrowserTestBase {
     $this->assertFalse($done[2]['result']['isError']);
     $this->assertSame('interrupted', $this->executionStatus($execution));
     $this->assertSame('ready', $this->taskStatus($taskId));
+  }
+
+  /**
+   * The token scopes the catalog added reach the API in one session.
+   */
+  public function testNewToolsUseTheGrantedScopes(): void {
+    $owner = $this->drupalCreateUser();
+    $this->container->get('current_user')->setAccount($owner);
+    $workspace = $this->container->get(WorkspaceCreator::class)->create($owner, 'Casa escopos', 'America/Sao_Paulo');
+    $board = $this->container->get(BoardManager::class)->create($workspace, 'Quadro escopos');
+    $ready = $this->container->get(TaskManager::class)->create($board, ['title' => 'Pronta para renovar']);
+    $ready = $this->container->get(TaskManager::class)->transition($ready, 'ready', 1);
+    $agent = $this->container->get(AgentManager::class)->create($workspace, 'Agente escopos', '', '', TRUE, 1);
+    $this->container->get(AgentGrantManager::class)->grant($agent, $board, ['read', 'write']);
+    $issued = $this->container->get(AgentTokenManager::class)->issue($agent, AgentTokenScope::all());
+    $workspaceId = (string) $workspace->uuid();
+    $boardId = (string) $board->uuid();
+    $readyId = (string) $ready->uuid();
+
+    $opened = $this->talk($issued->token, $workspaceId, [
+      $this->request(1, 'initialize', [
+        'protocolVersion' => '2025-06-18',
+        'capabilities' => new \stdClass(),
+        'clientInfo' => ['name' => 'phpunit', 'version' => '0'],
+      ]),
+      $this->request(2, 'tools/call', [
+        'name' => 'create_task',
+        'arguments' => [
+          'board_id' => $boardId,
+          'idempotency_key' => '11111111-1111-4111-8111-111111111111',
+          'title' => 'Tarefa criada pelo agente',
+        ],
+      ]),
+      $this->request(3, 'tools/call', [
+        'name' => 'list_columns',
+        'arguments' => ['board_id' => $boardId],
+      ]),
+      $this->request(4, 'tools/call', [
+        'name' => 'list_events',
+        'arguments' => [],
+      ]),
+    ]);
+    $this->assertSame(0, $opened['exit'], $opened['stderr']);
+    $replies = $this->replies($opened['stdout']);
+    $created = $replies[2]['result']['structuredContent']['data'];
+    $this->assertSame('backlog', $created['status']);
+    $this->assertNull($created['thread_id']);
+    $taskId = $created['id'];
+    $this->assertNotEmpty($replies[3]['result']['structuredContent']['data']);
+    $this->assertFalse($replies[4]['result']['isError']);
+
+    $wrote = $this->talk($issued->token, $workspaceId, [
+      $this->request(1, 'initialize', [
+        'protocolVersion' => '2025-06-18',
+        'capabilities' => new \stdClass(),
+        'clientInfo' => ['name' => 'phpunit', 'version' => '0'],
+      ]),
+      $this->request(2, 'tools/call', [
+        'name' => 'post_message',
+        'arguments' => [
+          'task_id' => $taskId,
+          'idempotency_key' => '22222222-2222-4222-8222-222222222222',
+          'kind' => 'comment',
+          'body' => 'Primeira mensagem',
+        ],
+      ]),
+      $this->request(3, 'tools/call', [
+        'name' => 'list_messages',
+        'arguments' => ['task_id' => $taskId],
+      ]),
+      $this->request(4, 'tools/call', [
+        'name' => 'update_task',
+        'arguments' => [
+          'task_id' => $taskId,
+          'idempotency_key' => '33333333-3333-4333-8333-333333333333',
+          'version' => 1,
+          'title' => 'Tarefa revista pelo agente',
+        ],
+      ]),
+      $this->request(5, 'tools/call', [
+        'name' => 'create_memory_draft',
+        'arguments' => [
+          'idempotency_key' => '44444444-4444-4444-8444-444444444444',
+          'title' => 'Rascunho do escopo',
+          'content_markdown' => 'Texto inicial.',
+          'kind' => 'lesson',
+          'board_id' => $boardId,
+        ],
+      ]),
+    ]);
+    $this->assertSame(0, $wrote['exit'], $wrote['stderr']);
+    $posted = $this->replies($wrote['stdout']);
+    $message = $posted[2]['result']['structuredContent']['data'];
+    $this->assertSame('Primeira mensagem', $message['body']);
+    $this->assertNotSame('', $message['thread_id']);
+    $bodies = array_column($posted[3]['result']['structuredContent']['data'], 'body');
+    $this->assertContains('Primeira mensagem', $bodies);
+    $this->assertSame('Tarefa revista pelo agente', $posted[4]['result']['structuredContent']['data']['title']);
+    $draft = $posted[5]['result']['structuredContent']['data'];
+    $this->assertSame('draft', $draft['status']);
+
+    $revised = $this->talk($issued->token, $workspaceId, [
+      $this->request(1, 'initialize', [
+        'protocolVersion' => '2025-06-18',
+        'capabilities' => new \stdClass(),
+        'clientInfo' => ['name' => 'phpunit', 'version' => '0'],
+      ]),
+      $this->request(2, 'tools/call', [
+        'name' => 'revise_memory',
+        'arguments' => [
+          'memory_id' => $draft['id'],
+          'idempotency_key' => '55555555-5555-4555-8555-555555555555',
+          'version' => $draft['version'],
+          'content_markdown' => 'Texto revisto.',
+        ],
+      ]),
+      $this->request(3, 'tools/call', [
+        'name' => 'claim_task',
+        'arguments' => [
+          'task_id' => $readyId,
+          'idempotency_key' => '66666666-6666-4666-8666-666666666666',
+        ],
+      ]),
+    ]);
+    $this->assertSame(0, $revised['exit'], $revised['stderr']);
+    $again = $this->replies($revised['stdout']);
+    $this->assertSame(2, $again[2]['result']['structuredContent']['data']['version']);
+    $lease = $again[3]['result']['structuredContent']['data'];
+    $renewed = $this->talk($issued->token, $workspaceId, [
+      $this->request(1, 'initialize', [
+        'protocolVersion' => '2025-06-18',
+        'capabilities' => new \stdClass(),
+        'clientInfo' => ['name' => 'phpunit', 'version' => '0'],
+      ]),
+      $this->request(2, 'tools/call', [
+        'name' => 'renew_lease',
+        'arguments' => [
+          'execution_id' => $lease['execution_id'],
+          'lease_token' => $lease['lease_token'],
+          'idempotency_key' => '77777777-7777-4777-8777-777777777777',
+        ],
+      ]),
+      $this->request(3, 'tools/call', [
+        'name' => 'release_task',
+        'arguments' => [
+          'execution_id' => $lease['execution_id'],
+          'lease_token' => $lease['lease_token'],
+          'idempotency_key' => '88888888-8888-4888-8888-888888888888',
+        ],
+      ]),
+    ]);
+    $this->assertSame(0, $renewed['exit'], $renewed['stderr']);
+    $closed = $this->replies($renewed['stdout']);
+    $this->assertFalse($closed[2]['result']['isError']);
+    $this->assertArrayNotHasKey('lease_token', $closed[2]['result']['structuredContent']);
+    $this->assertFalse($closed[3]['result']['isError']);
+    $this->assertSame('ready', $this->taskStatus($readyId));
   }
 
   /**

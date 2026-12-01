@@ -33,14 +33,16 @@
       <p>{{ 'Tentativa'|t }} {{ card.attempt }}</p>
       <p>{{ card.execution }}</p>
     {% endif %}
-    {% if card.move_form %}
+    {% if card.move_form or card.reorder_form %}
       <details class="ab-card__move">
         <summary>{{ 'Mover'|t }}</summary>
-        {{ card.move_form }}
+        {% if card.move_form %}
+          {{ card.move_form }}
+        {% endif %}
+        {% if card.reorder_form %}
+          {{ card.reorder_form }}
+        {% endif %}
       </details>
-    {% endif %}
-    {% if card.reorder_form %}
-      {{ card.reorder_form }}
     {% endif %}
   </article>
 {% endmacro %}
@@ -60,7 +62,7 @@
     {{ archive_form }}
   {% endif %}
   {% if column_form %}
-    <details class="ab-columns" open>
+    <details class="ab-columns">
       <summary>{{ 'Colunas'|t }}</summary>
       {{ column_form }}
     </details>

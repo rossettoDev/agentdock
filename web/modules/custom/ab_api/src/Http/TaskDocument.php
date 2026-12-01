@@ -77,6 +77,7 @@ final class TaskDocument {
       'position' => (int) $task->get('position')->getString(),
       'version' => (int) $task->get('version')->getString(),
       'active_execution' => $execution > 0 ? $this->uuidOf('ab_execution', $execution) : NULL,
+      'thread_id' => $this->threadUuid((int) $task->id()),
     ];
   }
 
@@ -108,7 +109,36 @@ final class TaskDocument {
       'position' => (int) ($row['position'] ?? 0),
       'version' => (int) ($row['version'] ?? 0),
       'active_execution' => $execution > 0 ? $this->uuidOf('ab_execution', $execution) : NULL,
+      'thread_id' => $this->threadUuidFor((string) $row['uuid']),
     ];
+  }
+
+  /**
+   * Returns the task thread, or NULL before the first message.
+   */
+  private function threadUuid(int $taskId): ?string {
+    if ($taskId <= 0) {
+      return NULL;
+    }
+    $uuid = $this->database->query(
+      'SELECT uuid FROM {ab_thread} WHERE task_id = :task',
+      [':task' => $taskId],
+    )->fetchField();
+    return is_string($uuid) && $uuid !== '' ? $uuid : NULL;
+  }
+
+  /**
+   * Returns the thread of a task identified by its public UUID.
+   */
+  private function threadUuidFor(string $taskUuid): ?string {
+    if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $taskUuid) !== 1) {
+      return NULL;
+    }
+    $uuid = $this->database->query(
+      'SELECT thread.uuid FROM {ab_thread} thread INNER JOIN {ab_task} task ON task.id = thread.task_id WHERE task.uuid = :task',
+      [':task' => $taskUuid],
+    )->fetchField();
+    return is_string($uuid) && $uuid !== '' ? $uuid : NULL;
   }
 
   /**

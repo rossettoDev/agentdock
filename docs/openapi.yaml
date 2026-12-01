@@ -850,6 +850,60 @@ paths:
           $ref: '#/components/responses/Invalid'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+  /workspaces/{workspace_id}/tasks/{task_id}/messages:
+    get:
+      operationId: listTaskMessages
+      tags: [messages]
+      summary: Read the task conversation.
+      description: Returns an empty page when the task has no thread yet.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Messages in the task thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createTaskMessage
+      tags: [messages]
+      summary: Append a message to a task.
+      description: The first post opens the thread. The response includes thread_id.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageCreate'
+      responses:
+        '201':
+          description: The stored message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /workspaces/{workspace_id}/threads/{thread_id}/messages:
     get:
       operationId: listMessages
@@ -1725,6 +1779,11 @@ components:
           type: string
           format: uuid
           nullable: true
+        thread_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Task conversation. Null until the first message.
         related_memories:
           type: array
           description: >

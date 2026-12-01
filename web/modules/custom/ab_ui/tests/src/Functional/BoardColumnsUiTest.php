@@ -71,6 +71,8 @@ class BoardColumnsUiTest extends BrowserTestBase {
     $this->assertSame((string) $grace->id(), $task->get('human_owner')->getString());
 
     $this->drupalGet('boards/' . $board->uuid() . '/tasks');
+    $columns = $this->assertSession()->elementExists('css', 'details.ab-columns');
+    $this->assertFalse($columns->hasAttribute('open'));
     $this->assertSession()->pageTextContains('Colunas');
     $this->assertSession()->buttonExists('Criar coluna');
     $this->assertSession()->buttonNotExists('Arquivar Backlog');

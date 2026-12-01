@@ -36,21 +36,30 @@ class McpAdapterTest extends UnitTestCase {
     $names = array_column(ToolCatalog::tools(), 'name');
     $this->assertSame([
       'list_boards',
+      'list_columns',
+      'list_tasks',
       'list_ready_tasks',
+      'get_board_snapshot',
       'get_task',
+      'create_task',
+      'update_task',
       'claim_task',
+      'renew_lease',
       'report_progress',
+      'list_messages',
       'post_message',
       'request_human_input',
       'get_execution',
       'submit_result',
       'fail_execution',
       'release_task',
+      'list_events',
       'get_agent_inbox',
       'search_memory',
       'get_memory',
       'list_memory_revisions',
       'create_memory_draft',
+      'revise_memory',
     ], $names);
 
     $client = new RecordingClient();
@@ -65,8 +74,22 @@ class McpAdapterTest extends UnitTestCase {
     $prefix = '/workspaces/' . self::WORKSPACE;
 
     $gateway->call('list_boards', ['limit' => 50]);
+    $gateway->call('list_columns', ['board_id' => $board]);
+    $gateway->call('list_tasks', ['board_id' => $board, 'status' => 'backlog']);
     $gateway->call('list_ready_tasks', ['board_id' => $board]);
+    $gateway->call('get_board_snapshot', ['board_id' => $board]);
     $gateway->call('get_task', ['task_id' => $task]);
+    $gateway->call('create_task', [
+      'board_id' => $board,
+      'idempotency_key' => $key,
+      'title' => 'Nova tarefa',
+    ]);
+    $gateway->call('update_task', [
+      'task_id' => $task,
+      'idempotency_key' => $key,
+      'version' => 2,
+      'title' => 'Tarefa revista',
+    ]);
     $client->response = ['status' => 201, 'json' => ['data' => [
       'execution_id' => $execution,
       'lease_token' => $lease,
@@ -75,12 +98,18 @@ class McpAdapterTest extends UnitTestCase {
       'task_id' => $task,
       'idempotency_key' => $key,
     ]);
+    $gateway->call('renew_lease', [
+      'execution_id' => $execution,
+      'lease_token' => $lease,
+      'idempotency_key' => $key,
+    ]);
     $gateway->call('report_progress', [
       'execution_id' => $execution,
       'lease_token' => $lease,
       'idempotency_key' => $key,
       'note' => 'Andamento',
     ]);
+    $gateway->call('list_messages', ['thread_id' => $thread]);
     $gateway->call('post_message', [
       'thread_id' => $thread,
       'idempotency_key' => $key,
@@ -111,6 +140,7 @@ class McpAdapterTest extends UnitTestCase {
       'lease_token' => $lease,
       'idempotency_key' => $key,
     ]);
+    $gateway->call('list_events', ['cursor' => '4']);
     $gateway->call('get_agent_inbox', []);
     $gateway->call('search_memory', [
       'q' => 'heartbeat',
@@ -130,36 +160,60 @@ class McpAdapterTest extends UnitTestCase {
       'kind' => 'lesson',
       'board_id' => $board,
     ]);
+    $gateway->call('revise_memory', [
+      'memory_id' => $memory,
+      'idempotency_key' => $key,
+      'version' => 1,
+      'content_markdown' => 'Texto revisto.',
+    ]);
 
     $paths = array_column($client->calls, 'path');
     $this->assertSame([
       $prefix . '/boards?limit=50',
+      $prefix . '/boards/' . $board . '/columns',
+      $prefix . '/boards/' . $board . '/tasks?status=backlog',
       $prefix . '/boards/' . $board . '/tasks?status=ready',
+      $prefix . '/boards/' . $board . '/snapshot',
+      $prefix . '/tasks/' . $task,
+      $prefix . '/boards/' . $board . '/tasks',
       $prefix . '/tasks/' . $task,
       $prefix . '/tasks/' . $task . '/claim',
+      $prefix . '/executions/' . $execution . '/heartbeat',
       $prefix . '/executions/' . $execution . '/progress',
+      $prefix . '/threads/' . $thread . '/messages',
       $prefix . '/threads/' . $thread . '/messages',
       $prefix . '/executions/' . $execution . '/request-input',
       $prefix . '/executions/' . $execution,
       $prefix . '/executions/' . $execution . '/submit',
       $prefix . '/executions/' . $execution . '/fail',
       $prefix . '/executions/' . $execution . '/release',
+      $prefix . '/events?cursor=4',
       $prefix . '/agent-inbox',
       $prefix . '/memory?limit=20&q=heartbeat&board=' . $board,
       $prefix . '/memory/' . $memory,
       $prefix . '/memory/' . $memory . '/revisions',
       $prefix . '/memory',
+      $prefix . '/memory/' . $memory,
     ], $paths);
     $this->assertFalse($drafted['isError']);
-    $this->assertSame('POST', $client->calls[15]['method']);
-    $this->assertSame($key, $client->calls[15]['headers']['Idempotency-Key']);
-    $this->assertStringContainsString('"board_id":"' . $board . '"', (string) $client->calls[15]['body']);
-    $this->assertStringNotContainsString('author_id', (string) $client->calls[15]['body']);
-    $this->assertSame('{}', $client->calls[3]['body']);
-    $this->assertSame($key, $client->calls[3]['headers']['Idempotency-Key']);
-    $this->assertArrayNotHasKey('Authorization', $client->calls[3]['headers']);
-    $this->assertSame($lease, $client->calls[4]['headers']['X-Execution-Lease']);
-    $this->assertSame('{"note":"Andamento"}', $client->calls[4]['body']);
+    $this->assertSame('POST', $client->calls[23]['method']);
+    $this->assertSame($key, $client->calls[23]['headers']['Idempotency-Key']);
+    $this->assertStringContainsString('"board_id":"' . $board . '"', (string) $client->calls[23]['body']);
+    $this->assertStringNotContainsString('author_id', (string) $client->calls[23]['body']);
+    $this->assertSame('POST', $client->calls[6]['method']);
+    $this->assertStringNotContainsString('status', (string) $client->calls[6]['body']);
+    $this->assertSame('PATCH', $client->calls[7]['method']);
+    $this->assertSame('2', $client->calls[7]['headers']['If-Match']);
+    $this->assertSame('{}', $client->calls[8]['body']);
+    $this->assertSame($key, $client->calls[8]['headers']['Idempotency-Key']);
+    $this->assertArrayNotHasKey('Authorization', $client->calls[8]['headers']);
+    $this->assertSame($lease, $client->calls[9]['headers']['X-Execution-Lease']);
+    $this->assertSame('{}', $client->calls[9]['body']);
+    $this->assertSame($lease, $client->calls[10]['headers']['X-Execution-Lease']);
+    $this->assertSame('{"note":"Andamento"}', $client->calls[10]['body']);
+    $this->assertSame('PATCH', $client->calls[24]['method']);
+    $this->assertSame('1', $client->calls[24]['headers']['If-Match']);
+    $this->assertStringNotContainsString('status', (string) $client->calls[24]['body']);
     $this->assertFalse($claimed['isError']);
     $this->assertSame($lease, $claimed['structuredContent']['data']['lease_token']);
     $names = [];
@@ -295,7 +349,7 @@ class McpAdapterTest extends UnitTestCase {
         $source .= (string) file_get_contents($file->getPathname());
       }
     }
-    foreach (['pgsql', 'PDO', 'mysqli', 'ab_task', 'ab_execution', '/approve', '/reject', '/heartbeat', 'Drupal\\'] as $needle) {
+    foreach (['pgsql', 'PDO', 'mysqli', 'ab_task', 'ab_execution', '/approve', '/reject', 'Drupal\\'] as $needle) {
       $this->assertStringNotContainsString($needle, $source);
     }
   }

@@ -144,7 +144,7 @@ final class StdioServer {
         'title' => 'Agent Board',
         'version' => '1.0.0',
       ],
-      'instructions' => 'This process is one agent credential. It does not renew a lease. The reference runner owns heartbeat while work is active. Closing this process does not cancel an execution.',
+      'instructions' => 'This process is one agent credential. renew_lease forwards one renewal and this process does not repeat it. Closing this process does not cancel an execution. Creating a task leaves it in backlog. Publishing memory and moving a column stay human.',
     ]);
   }
 

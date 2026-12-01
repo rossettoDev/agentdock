@@ -9,7 +9,7 @@ namespace McpAdapter;
  *
  * The process credential is the only actor. Arguments cannot choose an
  * agent, an author, or a workspace. This object does not keep an
- * execution, and it does not renew a lease.
+ * execution, and it does not repeat a lease renewal.
  */
 final class ToolGateway {
 
@@ -47,12 +47,19 @@ final class ToolGateway {
     $this->rejectIdentity($arguments);
     return match ($name) {
       'list_boards' => $this->read('/boards', $this->pageQuery($arguments)),
+      'list_columns' => $this->boardRead($arguments, '/columns'),
+      'list_tasks' => $this->tasks($arguments),
       'list_ready_tasks' => $this->readyTasks($arguments),
+      'get_board_snapshot' => $this->boardRead($arguments, '/snapshot'),
       'get_task' => $this->one($arguments, 'task_id', '/tasks/'),
+      'create_task' => $this->createTask($arguments),
+      'update_task' => $this->updateTask($arguments),
       'claim_task' => $this->claim($arguments),
+      'renew_lease' => $this->leaseWrite($arguments, '/heartbeat', []),
       'report_progress' => $this->leaseWrite($arguments, '/progress', [
         'note' => $this->text($arguments, 'note', 500, TRUE),
       ]),
+      'list_messages' => $this->messages($arguments),
       'post_message' => $this->message($arguments),
       'request_human_input' => $this->leaseWrite($arguments, '/request-input', [
         'body' => $this->text($arguments, 'body', 16384, TRUE),
@@ -61,11 +68,13 @@ final class ToolGateway {
       'submit_result' => $this->leaseWrite($arguments, '/submit', $this->submitBody($arguments)),
       'fail_execution' => $this->leaseWrite($arguments, '/fail', $this->failBody($arguments)),
       'release_task' => $this->leaseWrite($arguments, '/release', []),
+      'list_events' => $this->events($arguments),
       'get_agent_inbox' => $this->read('/agent-inbox', $this->pageQuery($arguments)),
       'search_memory' => $this->searchMemory($arguments),
       'get_memory' => $this->one($arguments, 'memory_id', '/memory/'),
       'list_memory_revisions' => $this->memoryRevisions($arguments),
       'create_memory_draft' => $this->createMemoryDraft($arguments),
+      'revise_memory' => $this->reviseMemory($arguments),
       default => throw new ProtocolException(-32602, 'Unknown tool.'),
     };
   }
@@ -209,6 +218,283 @@ final class ToolGateway {
   }
 
   /**
+   * Reads one board resource that takes only the board id.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   * @param string $suffix
+   *   Path under the board.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function boardRead(array $arguments, string $suffix): array {
+    $this->only($arguments, ['board_id']);
+    return $this->read('/boards/' . $this->uuid($arguments, 'board_id') . $suffix, []);
+  }
+
+  /**
+   * Lists tasks. Status stays optional so the caller can see every column.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function tasks(array $arguments): array {
+    $this->only($arguments, ['board_id', 'status', 'priority', 'due_before', 'cursor', 'limit']);
+    $query = $this->pageQuery($arguments, ['board_id', 'status', 'priority', 'due_before']);
+    if (array_key_exists('status', $arguments)) {
+      $query['status'] = $this->choice($arguments, 'status', [
+        'backlog',
+        'ready',
+        'in_progress',
+        'in_review',
+        'done',
+        'cancelled',
+      ]);
+    }
+    if (array_key_exists('priority', $arguments)) {
+      $query['priority'] = $this->choice($arguments, 'priority', ['low', 'normal', 'high', 'urgent']);
+    }
+    if (array_key_exists('due_before', $arguments)) {
+      $query['due_before'] = $this->text($arguments, 'due_before', 64, TRUE);
+    }
+    return $this->read('/boards/' . $this->uuid($arguments, 'board_id') . '/tasks', $query);
+  }
+
+  /**
+   * Creates a backlog task. The body cannot name a status or an author.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function createTask(array $arguments): array {
+    $this->only($arguments, [
+      'board_id',
+      'idempotency_key',
+      'title',
+      'description',
+      'acceptance_criteria',
+      'priority',
+      'human_owner',
+      'due_at',
+    ]);
+    $body = ['title' => $this->text($arguments, 'title', 255, TRUE)];
+    $this->taskFields($arguments, $body);
+    return $this->write(
+      '/boards/' . $this->uuid($arguments, 'board_id') . '/tasks',
+      $body,
+      $this->uuid($arguments, 'idempotency_key'),
+      NULL,
+    );
+  }
+
+  /**
+   * Patches whitelist fields and sends the version the caller read.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function updateTask(array $arguments): array {
+    $this->only($arguments, [
+      'task_id',
+      'idempotency_key',
+      'version',
+      'title',
+      'description',
+      'acceptance_criteria',
+      'priority',
+      'human_owner',
+      'due_at',
+    ]);
+    $version = $this->version($arguments);
+    $body = ['version' => $version];
+    if (array_key_exists('title', $arguments)) {
+      $body['title'] = $this->text($arguments, 'title', 255, TRUE);
+    }
+    $this->taskFields($arguments, $body);
+    if (count($body) === 1) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
+    return $this->write(
+      '/tasks/' . $this->uuid($arguments, 'task_id'),
+      $body,
+      $this->uuid($arguments, 'idempotency_key'),
+      NULL,
+      'PATCH',
+      $version,
+    );
+  }
+
+  /**
+   * Copies optional task fields. Null is forwarded only when sent.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   * @param array<string, mixed> $body
+   *   Request body being built.
+   */
+  private function taskFields(array $arguments, array &$body): void {
+    if (array_key_exists('description', $arguments)) {
+      $body['description'] = $this->text($arguments, 'description', 65536, FALSE);
+    }
+    if (array_key_exists('acceptance_criteria', $arguments)) {
+      $body['acceptance_criteria'] = $this->text($arguments, 'acceptance_criteria', 65536, FALSE);
+    }
+    if (array_key_exists('priority', $arguments)) {
+      $body['priority'] = $this->choice($arguments, 'priority', ['low', 'normal', 'high', 'urgent']);
+    }
+    if (array_key_exists('human_owner', $arguments)) {
+      $body['human_owner'] = $arguments['human_owner'] === NULL ? NULL : $this->uuid($arguments, 'human_owner');
+    }
+    if (array_key_exists('due_at', $arguments)) {
+      $body['due_at'] = $arguments['due_at'] === NULL ? NULL : $this->text($arguments, 'due_at', 64, TRUE);
+    }
+  }
+
+  /**
+   * Reads a conversation by thread or by task.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function messages(array $arguments): array {
+    $this->only($arguments, ['thread_id', 'task_id', 'cursor', 'limit']);
+    $query = $this->pageQuery($arguments, ['thread_id', 'task_id']);
+    return $this->read($this->conversation($arguments) . '/messages', $query);
+  }
+
+  /**
+   * Reads the event log. The cursor is a sequence, not an opaque token.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function events(array $arguments): array {
+    $this->only($arguments, ['cursor', 'limit']);
+    if (array_key_exists('cursor', $arguments)) {
+      $cursor = $arguments['cursor'];
+      if (!is_string($cursor) || preg_match('/^[0-9]{1,18}$/', $cursor) !== 1) {
+        throw new ProtocolException(-32602, 'Invalid arguments.');
+      }
+    }
+    return $this->read('/events', $this->pageQuery($arguments));
+  }
+
+  /**
+   * Revises a draft. Publishing stays on the human API.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function reviseMemory(array $arguments): array {
+    $this->only($arguments, [
+      'memory_id',
+      'idempotency_key',
+      'version',
+      'title',
+      'content_markdown',
+      'tags',
+      'change_reason',
+    ]);
+    $version = $this->version($arguments);
+    $body = ['version' => $version];
+    if (array_key_exists('title', $arguments)) {
+      $body['title'] = $this->text($arguments, 'title', 255, TRUE);
+    }
+    if (array_key_exists('content_markdown', $arguments)) {
+      $body['content_markdown'] = $this->text($arguments, 'content_markdown', 65536, TRUE);
+    }
+    if (array_key_exists('tags', $arguments)) {
+      $body['tags'] = $this->tags($arguments['tags']);
+    }
+    if (array_key_exists('change_reason', $arguments)) {
+      $body['change_reason'] = $this->text($arguments, 'change_reason', 500, FALSE);
+    }
+    if (count($body) === 1) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
+    return $this->write(
+      '/memory/' . $this->uuid($arguments, 'memory_id'),
+      $body,
+      $this->uuid($arguments, 'idempotency_key'),
+      NULL,
+      'PATCH',
+      $version,
+    );
+  }
+
+  /**
+   * Chooses the thread path or the task path, never both.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return string
+   *   Path under the workspace, without the messages suffix.
+   */
+  private function conversation(array $arguments): string {
+    $thread = array_key_exists('thread_id', $arguments);
+    $task = array_key_exists('task_id', $arguments);
+    if ($thread === $task) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
+    if ($thread) {
+      return '/threads/' . $this->uuid($arguments, 'thread_id');
+    }
+    return '/tasks/' . $this->uuid($arguments, 'task_id');
+  }
+
+  /**
+   * Reads a positive version argument.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   */
+  private function version(array $arguments): int {
+    $value = $arguments['version'] ?? NULL;
+    if (!is_int($value) || $value < 1) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
+    return $value;
+  }
+
+  /**
+   * Reads one string from a fixed set.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   * @param string $name
+   *   Argument name.
+   * @param list<string> $allowed
+   *   Values the API accepts.
+   */
+  private function choice(array $arguments, string $name, array $allowed): string {
+    $value = $this->text($arguments, $name, 32, TRUE);
+    if (!in_array($value, $allowed, TRUE)) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
+    return $value;
+  }
+
+  /**
    * Lists ready tasks. The status filter is fixed by the tool name.
    *
    * @param array<string, mixed> $arguments
@@ -317,10 +603,14 @@ final class ToolGateway {
    *   MCP tool result.
    */
   private function message(array $arguments): array {
-    $allowed = ['thread_id', 'idempotency_key', 'kind', 'body', 'reply_to', 'mentions'];
+    $allowed = ['thread_id', 'task_id', 'idempotency_key', 'kind', 'body', 'reply_to', 'mentions'];
     $this->only($arguments, $allowed);
+    $kind = $this->text($arguments, 'kind', 32, TRUE);
+    if (!in_array($kind, ['comment', 'progress', 'question', 'result'], TRUE)) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
     $body = [
-      'kind' => $this->text($arguments, 'kind', 32, TRUE),
+      'kind' => $kind,
       'body' => $this->text($arguments, 'body', 16384, TRUE),
     ];
     if (array_key_exists('reply_to', $arguments)) {
@@ -329,8 +619,9 @@ final class ToolGateway {
     if (array_key_exists('mentions', $arguments)) {
       $body['mentions'] = $this->mentions($arguments['mentions']);
     }
+    $target = $this->conversation($arguments);
     return $this->write(
-      '/threads/' . $this->uuid($arguments, 'thread_id') . '/messages',
+      $target . '/messages',
       $body,
       $this->uuid($arguments, 'idempotency_key'),
       NULL,
@@ -382,14 +673,21 @@ final class ToolGateway {
    *   Idempotency key.
    * @param string|null $lease
    *   Lease header, when the route requires one.
+   * @param string $method
+   *   HTTP method. PATCH is used for task and memory revisions.
+   * @param int|null $version
+   *   If-Match value, when the route requires the version.
    *
    * @return array<string, mixed>
    *   MCP tool result.
    */
-  private function write(string $suffix, array $body, string $key, ?string $lease): array {
+  private function write(string $suffix, array $body, string $key, ?string $lease, string $method = 'POST', ?int $version = NULL): array {
     $headers = ['Idempotency-Key' => $key];
     if ($lease !== NULL) {
       $headers['X-Execution-Lease'] = $lease;
+    }
+    if ($version !== NULL) {
+      $headers['If-Match'] = (string) $version;
     }
     $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
     if ($body === []) {
@@ -399,7 +697,7 @@ final class ToolGateway {
     if (!is_string($encoded)) {
       throw new ProtocolException(-32602, 'Invalid arguments.');
     }
-    return $this->outcome($this->client->send('POST', $this->workspacePath($suffix), $encoded, $headers));
+    return $this->outcome($this->client->send($method, $this->workspacePath($suffix), $encoded, $headers));
   }
 
   /**

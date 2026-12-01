@@ -2,7 +2,7 @@
 
 O que fazer agora. O histórico com transcrições está congelado em `docs/implementation-status.md`. Evidência nova é uma linha aqui, sem colar a saída do PHPUnit.
 
-**Atualizado:** 2026-11-04
+**Atualizado:** 2026-12-01
 **Marco:** Colunas do quadro
 **Próxima história:** a definir. US-38, em `docs/backlog-ui-m10.md`, está feita.
 
@@ -11,6 +11,8 @@ O que fazer agora. O histórico com transcrições está congelado em `docs/impl
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+MCP, 2026-12-01: `McpAdapterTest` e `McpAdapterHttpTest` OK. O adaptador passa a criar e editar tarefa, listar tarefas, colunas, snapshot e eventos, ler e abrir o fio pelo `task_id`, renovar a lease uma vez e revisar rascunho de memória.
 
 US-38, 2026-11-04: `ColumnManagerKernelTest`, `TaskTransitionKernelTest`, `BoardColumnsUiTest`, `TaskScreensUiTest`, `TaskKanbanUiTest`, `TaskKanbanMoveUiTest` e `TaskTransitionUiTest` OK. O criador gerencia as colunas no quadro; o responsável é um membro do workspace; o arraste cobre as colunas humanas e não entra em andamento, revisão ou concluída.
 

@@ -45,22 +45,116 @@ final class ToolCatalog {
       'description' => 'Lease token returned once by claim_task.',
     ];
     return [
-      self::tool('list_boards', 'List boards the agent can read.', [
+      self::tool('list_boards', 'List boards the agent can read. Requires boards:read.', [
         'cursor' => $cursor,
         'limit' => $limit,
       ], []),
-      self::tool('list_ready_tasks', 'List ready tasks on one board.', [
+      self::tool('list_columns', 'List columns of one board. Requires tasks:read. Does not create or rename columns.', [
+        'board_id' => $uuid + ['description' => 'Board UUID.'],
+      ], ['board_id']),
+      self::tool('list_tasks', 'List tasks on one board. Requires tasks:read. Omit status to include every column.', [
+        'board_id' => $uuid + ['description' => 'Board UUID.'],
+        'status' => [
+          'type' => 'string',
+          'enum' => ['backlog', 'ready', 'in_progress', 'in_review', 'done', 'cancelled'],
+          'description' => 'Column filter. The API rejects any other value.',
+        ],
+        'priority' => [
+          'type' => 'string',
+          'enum' => ['low', 'normal', 'high', 'urgent'],
+        ],
+        'due_before' => [
+          'type' => 'string',
+          'maxLength' => 64,
+          'description' => 'Upper bound forwarded as due_before.',
+        ],
+        'cursor' => $cursor,
+        'limit' => $limit,
+      ], ['board_id']),
+      self::tool('list_ready_tasks', 'List ready tasks on one board. Requires tasks:read.', [
         'board_id' => $uuid + ['description' => 'Board UUID.'],
         'cursor' => $cursor,
         'limit' => $limit,
       ], ['board_id']),
-      self::tool('get_task', 'Read one task.', [
+      self::tool('get_board_snapshot', 'Read every task on one board and the event cursor. Requires tasks:read.', [
+        'board_id' => $uuid + ['description' => 'Board UUID.'],
+      ], ['board_id']),
+      self::tool('get_task', 'Read one task, including thread_id when a conversation exists. Requires tasks:read.', [
         'task_id' => $uuid + ['description' => 'Task UUID.'],
       ], ['task_id']),
+      self::tool('create_task', 'Create a task in backlog. Requires tasks:write. Status cannot be set; a human moves it to ready.', [
+        'board_id' => $uuid + ['description' => 'Board UUID.'],
+        'idempotency_key' => $key,
+        'title' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 255,
+        ],
+        'description' => [
+          'type' => 'string',
+          'maxLength' => 65536,
+        ],
+        'acceptance_criteria' => [
+          'type' => 'string',
+          'maxLength' => 65536,
+        ],
+        'priority' => [
+          'type' => 'string',
+          'enum' => ['low', 'normal', 'high', 'urgent'],
+        ],
+        'human_owner' => $uuid + [
+          'description' => 'User UUID. Null clears it on update only.',
+        ],
+        'due_at' => [
+          'type' => 'string',
+          'maxLength' => 64,
+          'description' => 'Date-time forwarded to the API.',
+        ],
+      ], ['board_id', 'idempotency_key', 'title']),
+      self::tool('update_task', 'Patch task fields. Requires tasks:write. Send the version from get_task. Status is rejected.', [
+        'task_id' => $uuid + ['description' => 'Task UUID.'],
+        'idempotency_key' => $key,
+        'version' => [
+          'type' => 'integer',
+          'minimum' => 1,
+          'description' => 'Task version. Sent as If-Match and in the body.',
+        ],
+        'title' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 255,
+        ],
+        'description' => [
+          'type' => 'string',
+          'maxLength' => 65536,
+        ],
+        'acceptance_criteria' => [
+          'type' => 'string',
+          'maxLength' => 65536,
+        ],
+        'priority' => [
+          'type' => 'string',
+          'enum' => ['low', 'normal', 'high', 'urgent'],
+        ],
+        'human_owner' => [
+          'type' => ['string', 'null'],
+          'description' => 'User UUID, or null to clear the owner.',
+        ],
+        'due_at' => [
+          'type' => ['string', 'null'],
+          'maxLength' => 64,
+          'description' => 'Date-time, or null to clear the due date.',
+        ],
+      ], ['task_id', 'idempotency_key', 'version']),
       self::tool('claim_task', 'Claim a ready task. The lease is returned once and is not stored here.', [
         'task_id' => $uuid + ['description' => 'Task UUID.'],
         'idempotency_key' => $key,
       ], ['task_id', 'idempotency_key']),
+      self::tool('renew_lease', 'Renew one lease. Requires executions:write. This process does not store the lease or repeat the call.', [
+        'execution_id' => $uuid + ['description' => 'Execution UUID.'],
+        'lease_token' => $lease,
+        'idempotency_key' => $key,
+      ], ['execution_id', 'lease_token', 'idempotency_key']),
       self::tool('report_progress', 'Record a progress note on an execution the caller already holds.', [
         'execution_id' => $uuid + ['description' => 'Execution UUID.'],
         'lease_token' => $lease,
@@ -71,12 +165,19 @@ final class ToolCatalog {
           'maxLength' => 500,
         ],
       ], ['execution_id', 'lease_token', 'idempotency_key', 'note']),
-      self::tool('post_message', 'Append a message to a thread.', [
+      self::tool('list_messages', 'Read one conversation page. Requires messages:read. Pass thread_id or task_id, not both. A task without a thread returns an empty page.', [
         'thread_id' => $uuid + ['description' => 'Thread UUID.'],
+        'task_id' => $uuid + ['description' => 'Task UUID. Used when the thread is not known yet.'],
+        'cursor' => $cursor,
+        'limit' => $limit,
+      ], []),
+      self::tool('post_message', 'Append a message. Requires messages:write. Pass task_id to open the task thread, or thread_id when it already exists. Do not pass both.', [
+        'thread_id' => $uuid + ['description' => 'Thread UUID.'],
+        'task_id' => $uuid + ['description' => 'Task UUID. Creates the thread on the first message.'],
         'idempotency_key' => $key,
         'kind' => [
           'type' => 'string',
-          'maxLength' => 32,
+          'enum' => ['comment', 'progress', 'question', 'result'],
         ],
         'body' => [
           'type' => 'string',
@@ -97,7 +198,7 @@ final class ToolCatalog {
             ],
           ],
         ],
-      ], ['thread_id', 'idempotency_key', 'kind', 'body']),
+      ], ['idempotency_key', 'kind', 'body']),
       self::tool('request_human_input', 'Ask a human a question through the execution API.', [
         'execution_id' => $uuid + ['description' => 'Execution UUID.'],
         'lease_token' => $lease,
@@ -143,7 +244,15 @@ final class ToolCatalog {
         'lease_token' => $lease,
         'idempotency_key' => $key,
       ], ['execution_id', 'lease_token', 'idempotency_key']),
-      self::tool('get_agent_inbox', 'Read mentions and signals for this agent.', [
+      self::tool('list_events', 'Read events after a numeric cursor. Requires events:read.', [
+        'cursor' => [
+          'type' => 'string',
+          'maxLength' => 18,
+          'description' => 'Last sequence already read. Digits only.',
+        ],
+        'limit' => $limit,
+      ], []),
+      self::tool('get_agent_inbox', 'Read mentions and signals for this agent. Requires events:read.', [
         'cursor' => $cursor,
         'limit' => $limit,
       ], []),
@@ -214,6 +323,37 @@ final class ToolCatalog {
           'maxLength' => 500,
         ],
       ], ['idempotency_key', 'title', 'content_markdown', 'kind']),
+      self::tool('revise_memory', 'Revise a draft. Requires memory:write. Does not publish or archive. A draft stays invisible to get_memory until a human publishes it.', [
+        'memory_id' => $uuid + ['description' => 'Memory UUID returned by create_memory_draft.'],
+        'idempotency_key' => $key,
+        'version' => [
+          'type' => 'integer',
+          'minimum' => 1,
+          'description' => 'Draft version. Sent as If-Match and in the body.',
+        ],
+        'title' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 255,
+        ],
+        'content_markdown' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 65536,
+        ],
+        'tags' => [
+          'type' => 'array',
+          'maxItems' => 20,
+          'items' => [
+            'type' => 'string',
+            'maxLength' => 48,
+          ],
+        ],
+        'change_reason' => [
+          'type' => 'string',
+          'maxLength' => 500,
+        ],
+      ], ['memory_id', 'idempotency_key', 'version']),
     ];
   }
 

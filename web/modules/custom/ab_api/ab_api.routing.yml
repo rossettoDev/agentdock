@@ -217,6 +217,24 @@ ab_api.task.reject:
     # The controller returns 401 when the caller has no credential.
     _access: 'TRUE'
 
+ab_api.task_messages:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/tasks/{task_id}/messages'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\ExecutionController::taskMessages'
+  methods: [GET]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+
+ab_api.task_messages.create:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/tasks/{task_id}/messages'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\ExecutionController::createTaskMessage'
+  methods: [POST]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+
 ab_api.messages:
   path: '/api/agent-board/v1/workspaces/{workspace_id}/threads/{thread_id}/messages'
   defaults:

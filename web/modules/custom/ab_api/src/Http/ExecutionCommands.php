@@ -247,6 +247,28 @@ final class ExecutionCommands {
   }
 
   /**
+   * Reads the task thread, or an empty page before the first message.
+   *
+   * @return array<string, mixed>
+   *   The page.
+   */
+  public function taskMessages(Request $request, string $workspaceUuid, string $taskUuid): array {
+    $actor = $this->caller->actor($request, $workspaceUuid);
+    $limit = $this->limit($request);
+    $thread = $this->messages->findThreadUuid($actor, 'task', $taskUuid);
+    if ($thread === NULL) {
+      return [
+        'data' => [],
+        'page' => [
+          'limit' => $limit,
+          'next_cursor' => NULL,
+        ],
+      ];
+    }
+    return $this->messages($request, $workspaceUuid, $thread);
+  }
+
+  /**
    * Reads one conversation page.
    *
    * @return array<string, mixed>
@@ -282,6 +304,35 @@ final class ExecutionCommands {
    * Appends a message to a thread the caller can write.
    */
   public function createMessage(Request $request, string $workspaceUuid, string $threadUuid): StoredResponse {
+    $place = $this->thread($workspaceUuid, $threadUuid);
+    return $this->appendMessage($request, $workspaceUuid, $place['scope'], $place['uuid'], $threadUuid);
+  }
+
+  /**
+   * Appends a message to a task. The first post opens the thread.
+   */
+  public function createTaskMessage(Request $request, string $workspaceUuid, string $taskUuid): StoredResponse {
+    if (preg_match('/^[0-9a-f-]{36}$/', $taskUuid) !== 1) {
+      throw new ScopedResourceNotFoundException('Task was not found.');
+    }
+    return $this->appendMessage($request, $workspaceUuid, 'task', $taskUuid, $taskUuid);
+  }
+
+  /**
+   * Appends one message. The idempotency resource stays the path id.
+   *
+   * @param \Symfony\Component\HttpFoundation\Request $request
+   *   The HTTP request.
+   * @param string $workspaceUuid
+   *   Workspace the path names.
+   * @param string $scope
+   *   Board or task.
+   * @param string $scopeUuid
+   *   Board or task UUID passed to the message service.
+   * @param string $resourceId
+   *   Idempotency resource. The thread route keeps the thread UUID.
+   */
+  private function appendMessage(Request $request, string $workspaceUuid, string $scope, string $scopeUuid, string $resourceId): StoredResponse {
     $this->caller->assertCsrf($request);
     $actor = $this->caller->actor($request, $workspaceUuid);
     $body = $this->object($request, ['kind', 'body', 'reply_to', 'mentions']);
@@ -294,19 +345,18 @@ final class ExecutionCommands {
     if ($reply !== NULL && !is_string($reply)) {
       throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
     }
-    $place = $this->thread($workspaceUuid, $threadUuid);
     $mentions = $this->mentions($body['mentions'] ?? []);
     return $this->idempotency->execute(
       $actor,
       'message.create',
-      $threadUuid,
+      $resourceId,
       IdempotencyKey::fromHeader($request->headers->get('Idempotency-Key')),
       $request->getContent(),
-      function () use ($actor, $place, $kind, $text, $reply, $mentions, $threadUuid): StoredResponse {
+      function () use ($actor, $scope, $scopeUuid, $kind, $text, $reply, $mentions): StoredResponse {
         $posted = $this->guard(fn () => $this->messages->post(
           $actor,
-          $place['scope'],
-          $place['uuid'],
+          $scope,
+          $scopeUuid,
           $kind,
           $text,
           $reply,
@@ -316,7 +366,7 @@ final class ExecutionCommands {
         if (!$posted instanceof PostedMessage) {
           throw new \RuntimeException('The message was not stored.');
         }
-        return new StoredResponse(201, $this->encode($this->storedMessage($threadUuid, $posted->messageUuid)));
+        return new StoredResponse(201, $this->encode($this->storedMessage($posted->threadUuid, $posted->messageUuid)));
       },
     );
   }

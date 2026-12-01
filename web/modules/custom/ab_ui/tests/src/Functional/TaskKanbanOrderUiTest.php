@@ -55,8 +55,12 @@ class TaskKanbanOrderUiTest extends BrowserTestBase {
 
     $this->drupalGet('boards/' . $board->uuid() . '/tasks');
     $this->assertSession()->buttonExists('Descer');
+    $move = $this->assertSession()->elementExists('css', 'details.ab-card__move');
+    $this->assertNotNull($move->findButton('Descer'));
+    $this->assertNotNull($move->findButton('Liberar'));
+    $this->assertNotNull($move->findButton('Cancelar'));
     $this->assertSame(['Alfa', 'Beta'], $this->titles('Backlog'));
-    $this->submitForm([], 'Descer');
+    $this->submitForm([], 'Descer', 'ab-ui-task-reorder-' . $alfa->uuid());
     $this->assertSession()->pageTextContains('Ordem atualizada.');
     $this->assertSame(['Beta', 'Alfa'], $this->titles('Backlog'));
     $this->assertSame('2', $this->reload($alfa)->get('version')->getString());
@@ -65,7 +69,7 @@ class TaskKanbanOrderUiTest extends BrowserTestBase {
     $beta = $this->reload($beta);
     $beta->set('version', 4);
     $beta->save();
-    $this->submitForm([], 'Descer');
+    $this->submitForm([], 'Descer', 'ab-ui-task-reorder-' . $beta->uuid());
     $this->assertSession()->pageTextContains('A tarefa foi alterada. Recarregue e tente de novo.');
     $this->assertSession()->pageTextNotContains('Ordem atualizada.');
     $this->assertSame(['Beta', 'Alfa'], $this->titles('Backlog'));

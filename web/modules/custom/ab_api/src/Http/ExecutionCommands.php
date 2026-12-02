@@ -491,6 +491,9 @@ final class ExecutionCommands {
       throw new ApiException(409, 'conflict', ProblemDetails::fixedDetail(409));
     }
     catch (MessageRejectedException $exception) {
+      if ($exception->getMessage() === MessageRejectedException::BUDGET) {
+        throw new ApiException(422, 'execution_budget_exceeded', 'The active execution exceeded its duration or message budget.');
+      }
       $status = $exception->getMessage() === MessageRejectedException::KIND ? 403 : 422;
       $code = $status === 403 ? 'forbidden' : 'invalid';
       throw new ApiException($status, $code, ProblemDetails::fixedDetail($status));
@@ -607,18 +610,20 @@ final class ExecutionCommands {
    */
   private function storedMessage(string $threadUuid, string $messageUuid): array {
     $row = $this->database->query(
-      'SELECT m.kind, m.body, m.created, p.uuid AS reply_to FROM {ab_message} m LEFT JOIN {ab_message} p ON p.id = m.reply_to WHERE m.uuid = :uuid',
+      'SELECT m.kind, m.body, m.actor_type, m.actor_id, m.created, p.uuid AS reply_to FROM {ab_message} m LEFT JOIN {ab_message} p ON p.id = m.reply_to WHERE m.uuid = :uuid',
       [':uuid' => $messageUuid],
     )->fetchAssoc();
     if (!is_array($row)) {
       throw new ScopedResourceNotFoundException('Conversation was not found.');
     }
     $reply = is_string($row['reply_to']) && $row['reply_to'] !== '' ? $row['reply_to'] : NULL;
+    $author = $this->resolveAuthor((string) $row['actor_type'], (string) $row['actor_id']);
     return [
       'id' => $messageUuid,
       'thread_id' => $threadUuid,
       'kind' => (string) $row['kind'],
       'body' => (string) $row['body'],
+      'author' => $author,
       'reply_to' => $reply,
       'created_at' => $this->documents->time($row['created']),
     ];
@@ -631,13 +636,60 @@ final class ExecutionCommands {
    *   The public message.
    */
   private function message(string $threadUuid, StoredMessage $message): array {
+    $author = $this->resolveAuthor($message->actorType, $message->actorId);
     return [
       'id' => $message->uuid,
       'thread_id' => $threadUuid,
       'kind' => $message->kind,
       'body' => $message->body,
+      'author' => $author,
       'reply_to' => $message->replyTo,
       'created_at' => $this->documents->time($message->created),
+    ];
+  }
+
+  /**
+   * Resolves author information from actor type and ID.
+   *
+   * @param string $actorType
+   *   Actor type (human, agent, system).
+   * @param string $actorId
+   *   Actor ID (user ID for humans, UUID for agents, label for system).
+   *
+   * @return array{type: string, id: string, name: string|null}
+   *   Author information.
+   */
+  private function resolveAuthor(string $actorType, string $actorId): array {
+    if ($actorType === ActorContext::TYPE_AGENT) {
+      $agentName = $this->database->query(
+        'SELECT name FROM {ab_agent} WHERE uuid = :uuid',
+        [':uuid' => $actorId]
+      )->fetchField();
+      return [
+        'type' => ActorContext::TYPE_AGENT,
+        'id' => $actorId,
+        'name' => is_string($agentName) ? $agentName : NULL,
+      ];
+    }
+
+    if ($actorType === ActorContext::TYPE_HUMAN) {
+      $userData = $this->database->query(
+        'SELECT uuid, name FROM {users} WHERE uid = :uid',
+        [':uid' => (int) $actorId]
+      )->fetchAssoc();
+      if (is_array($userData)) {
+        return [
+          'type' => ActorContext::TYPE_HUMAN,
+          'id' => (string) $userData['uuid'],
+          'name' => (string) $userData['name'],
+        ];
+      }
+    }
+
+    return [
+      'type' => $actorType,
+      'id' => $actorId,
+      'name' => NULL,
     ];
   }
 

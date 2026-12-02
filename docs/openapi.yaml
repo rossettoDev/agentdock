@@ -1557,7 +1557,10 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Invalid:
-      description: The request breaks a validation rule.
+      description: >
+        The request breaks a validation rule. For message creation,
+        code may be execution_budget_exceeded when the active execution
+        reached its duration or message budget.
       content:
         application/problem+json:
           schema:
@@ -2052,9 +2055,23 @@ components:
           enum: [human, agent]
         id:
           type: string
+          format: uuid
+    MessageAuthor:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          enum: [human, agent, system]
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          nullable: true
     Message:
       type: object
-      required: [id, thread_id, kind, body, created_at]
+      required: [id, thread_id, kind, body, author, created_at]
       properties:
         id:
           type: string
@@ -2067,6 +2084,8 @@ components:
         body:
           type: string
           maxLength: 16384
+        author:
+          $ref: '#/components/schemas/MessageAuthor'
         reply_to:
           type: string
           format: uuid

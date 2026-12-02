@@ -144,6 +144,58 @@ class MessageKernelTest extends KernelTestBase {
   }
 
   /**
+   * Budget enforcement only applies to execution owner agent.
+   */
+  public function testBudgetEnforcementScopedToOwner(): void {
+    [$ada, $workspace, $board, $agentA, $holderA] = $this->agentFixture('budget-a');
+    $agentB = $this->agents()->create($workspace, 'AgentB', '', '', TRUE, 2);
+    $this->grants()->grant($agentB, $board, [
+      WorkspacePermission::READ,
+      WorkspacePermission::WRITE,
+    ]);
+    $issuedB = $this->tokens()->issue($agentB, [
+      AgentTokenScope::MESSAGES_READ,
+      AgentTokenScope::MESSAGES_WRITE,
+    ]);
+    $holderB = new ActorContext(
+      ActorContext::TYPE_AGENT,
+      (string) $agentB->uuid(),
+      (string) $workspace->uuid(),
+      [],
+      $issuedB->publicId,
+    );
+
+    $task = $this->readyTask($board, 'Colaborativa');
+    $claimed = $this->claims()->claim($holderA, (string) $task->uuid());
+
+    for ($i = 0; $i < MessageService::MESSAGE_BUDGET; $i++) {
+      $this->messages()->post(
+        $holderA,
+        'task',
+        (string) $task->uuid(),
+        'progress',
+        "Passo {$i}",
+        NULL,
+        $claimed->executionUuid,
+      );
+    }
+
+    $posted = $this->messages()->post(
+      $holderB,
+      'task',
+      (string) $task->uuid(),
+      'comment',
+      'AgentB responde uma dúvida',
+    );
+
+    $this->assertSame('comment', $posted->kind);
+    $this->assertSame((string) $agentB->uuid(), $this->row($posted->messageUuid)['actor_id']);
+
+    $afterB = $this->reload($task);
+    $this->assertSame('in_progress', $afterB->get('status')->getString(), 'AgentB message should not interrupt AgentA execution');
+  }
+
+  /**
    * Kind and execution stay inside the authenticated actor.
    */
   public function testActorCannotForgeKind(): void {
@@ -263,6 +315,7 @@ class MessageKernelTest extends KernelTestBase {
       $this->container->get('cache_tags.invalidator'),
       $this->container->get('Drupal\ab_agent\ExecutionWriter'),
       $this->container->get('Drupal\ab_communication\NotificationService'),
+      $this->container->get('Drupal\ab_agent\WebhookDeliveryService'),
     ) extends MessageService {
 
       /**

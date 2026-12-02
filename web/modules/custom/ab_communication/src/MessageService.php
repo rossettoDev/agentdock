@@ -588,13 +588,17 @@ class MessageService {
     if (!is_array($execution)) {
       return;
     }
+    if ((int) $execution['agent'] !== (int) $place['agentId']) {
+      return;
+    }
     $started = (int) $execution['started_at'];
     $count = (int) $this->database->query(
-      "SELECT COUNT(*) FROM {ab_message} m INNER JOIN {ab_thread} t ON t.id = m.thread_id WHERE t.task_id = :task AND t.board_id = :board AND m.actor_type = :actor AND m.created >= :started",
+      "SELECT COUNT(*) FROM {ab_message} m INNER JOIN {ab_thread} t ON t.id = m.thread_id WHERE t.task_id = :task AND t.board_id = :board AND m.actor_type = :actor AND m.actor_id = :agent_uuid AND m.created >= :started",
       [
         ':task' => (int) $place['taskId'],
         ':board' => (int) $place['boardId'],
         ':actor' => ActorContext::TYPE_AGENT,
+        ':agent_uuid' => $actor->actorId,
         ':started' => $started,
       ],
     )->fetchField();

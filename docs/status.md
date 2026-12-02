@@ -12,6 +12,8 @@ US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão con
 
 ## Última evidência
 
+Correções webhook/mensagens, 2026-12-02: `WebhookDeliveryServiceTest` (6 testes), `MessageKernelTest::testBudgetEnforcementScopedToOwner` OK. Cinco correções: (1) Budget exceeded retorna `422/execution_budget_exceeded` em vez de `422/invalid` genérico; (2) `guardBudget` só aplica ao agente dono da execução, não bloqueia nem interrompe outro agente postando na tarefa; (3) Menções deduplicas e sempre UUIDs, nunca IDs numéricos; (4) Loop prevention funciona com `@handle` textual; (5) Payload webhook e API de mensagens incluem `author` (type/id/name). Docs e OpenAPI atualizados.
+
 Webhooks outbound, 2026-12-02: `WebhookDeliveryServiceTest` e `AgentWebhookUiTest` criados. Agentes recebem notificações HTTPS com assinatura HMAC quando mencionados via `@handle` ou campo `mentions`. Prevenção de loop, controle de acesso por grant, UI pt-br para configurar URL/segredo, entrega fire-and-forget sem bloquear mensagem.
 
 MCP, 2026-12-01: `McpAdapterTest` e `McpAdapterHttpTest` OK. O adaptador passa a criar e editar tarefa, listar tarefas, colunas, snapshot e eventos, ler e abrir o fio pelo `task_id`, renovar a lease uma vez e revisar rascunho de memória.

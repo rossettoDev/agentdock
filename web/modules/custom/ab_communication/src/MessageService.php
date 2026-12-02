@@ -197,7 +197,7 @@ class MessageService {
           $place['workspaceUuid'],
           $place['boardId'],
           $place['boardUuid'],
-          $board->get('title')->getString(),
+          $board->label(),
           $place['taskId'],
           $place['taskUuid'],
           $taskTitle,

@@ -674,7 +674,7 @@ final class ExecutionCommands {
 
     if ($actorType === ActorContext::TYPE_HUMAN) {
       $userData = $this->database->query(
-        'SELECT uuid, name FROM {users} WHERE uid = :uid',
+        'SELECT u.uuid, ufd.name FROM {users} u INNER JOIN {users_field_data} ufd ON u.uid = ufd.uid WHERE u.uid = :uid AND ufd.default_langcode = 1',
         [':uid' => (int) $actorId]
       )->fetchAssoc();
       if (is_array($userData)) {

@@ -16,6 +16,7 @@ use Drupal\ab_core\Entity\Workspace;
 use Drupal\ab_ui\Form\AgentEditForm;
 use Drupal\ab_ui\Form\AgentGrantForm;
 use Drupal\ab_ui\Form\AgentTokenForm;
+use Drupal\ab_ui\Form\AgentWebhookForm;
 use Drupal\ab_ui\WorkspaceContext;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Cache\CacheableMetadata;
@@ -165,6 +166,7 @@ final class AgentController implements ContainerInjectionInterface {
       '#edit_form' => NULL,
       '#grant_form' => NULL,
       '#token_form' => NULL,
+      '#webhook_form' => NULL,
       '#cache' => $this->cacheMeta($workspace),
     ];
     $build['#cache']['tags'][] = 'ab_agent_tokens:' . $agent->id();
@@ -172,6 +174,7 @@ final class AgentController implements ContainerInjectionInterface {
     if ($can_manage) {
       $build['#edit_form'] = $this->formBuilder->getForm(AgentEditForm::class, $agent->uuid());
       $build['#grant_form'] = $this->formBuilder->getForm(AgentGrantForm::class, $agent->uuid());
+      $build['#webhook_form'] = $this->formBuilder->getForm(AgentWebhookForm::class, $agent->uuid());
     }
     if ($can_credentials) {
       $build['#token_form'] = $this->formBuilder->getForm(AgentTokenForm::class, $agent->uuid());

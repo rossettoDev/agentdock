@@ -58,3 +58,35 @@ function ab_agent_update_11003(): string {
 function ab_agent_update_11004(): string {
   return AgentSchemaInstaller::installReview();
 }
+
+/**
+ * Adds webhook fields to the agent entity.
+ */
+function ab_agent_update_11005(): string {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $entity_type = \Drupal::entityTypeManager()->getDefinition('ab_agent');
+  
+  $field_storage_definitions = \Drupal::service('entity_field.manager')
+    ->getFieldStorageDefinitions('ab_agent');
+  
+  $fields_to_install = ['webhook_url', 'webhook_secret', 'webhook_enabled'];
+  $installed = [];
+  
+  foreach ($fields_to_install as $field_name) {
+    if (isset($field_storage_definitions[$field_name])) {
+      $manager->installFieldStorageDefinition(
+        $field_name,
+        'ab_agent',
+        'ab_agent',
+        $field_storage_definitions[$field_name]
+      );
+      $installed[] = $field_name;
+    }
+  }
+  
+  if ($installed === []) {
+    return 'Webhook fields already installed.';
+  }
+  
+  return 'Installed webhook fields: ' . implode(', ', $installed) . '.';
+}

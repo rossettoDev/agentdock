@@ -78,6 +78,23 @@ class Agent extends ContentEntityBase {
         'Range' => ['min' => 1],
       ]);
 
+    $fields['webhook_url'] = BaseFieldDefinition::create('string')
+      ->setLabel(new TranslatableMarkup('Webhook URL'))
+      ->setDescription(new TranslatableMarkup('HTTPS URL to receive webhook notifications when this agent is mentioned.'))
+      ->setDefaultValue('')
+      ->setSetting('max_length', 2048);
+
+    $fields['webhook_secret'] = BaseFieldDefinition::create('string')
+      ->setLabel(new TranslatableMarkup('Webhook secret'))
+      ->setDescription(new TranslatableMarkup('Secret used to sign webhook payloads. Never exposed after save.'))
+      ->setDefaultValue('')
+      ->setSetting('max_length', 255);
+
+    $fields['webhook_enabled'] = BaseFieldDefinition::create('boolean')
+      ->setLabel(new TranslatableMarkup('Webhook enabled'))
+      ->setDescription(new TranslatableMarkup('Whether webhook notifications are enabled for this agent.'))
+      ->setDefaultValue(FALSE);
+
     $fields['created'] = BaseFieldDefinition::create('created')
       ->setLabel(new TranslatableMarkup('Created'));
 

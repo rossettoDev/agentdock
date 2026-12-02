@@ -182,29 +182,33 @@ class MentionKernelTest extends KernelTestBase {
   }
 
   /**
-   * The fiftieth agent message is kept and the next one ends the lease.
+   * The owner's fiftieth message is kept and the next one ends the lease.
+   *
+   * Budget enforcement is scoped to the execution owner; another agent
+   * posting on the same card does not consume or trigger this limit.
    */
   public function testBudgetEndsTheLease(): void {
-    [, , $board, $agent, $holder, $other] = $this->twoAgents('limite');
+    [, , $board, , $holder, $other] = $this->twoAgents('limite');
     $task = $this->readyTask($board, 'Entrega');
     $claimed = $this->claims()->claim($holder, (string) $task->uuid());
     for ($index = 0; $index < MessageService::MESSAGE_BUDGET; $index++) {
-      $speaker = $index % 2 === 0 ? $holder : $other;
-      $this->messages()->post($speaker, 'task', (string) $task->uuid(), 'comment', 'nota ' . $index);
+      $this->messages()->post($holder, 'task', (string) $task->uuid(), 'comment', 'nota ' . $index);
     }
     $this->assertSame(MessageService::MESSAGE_BUDGET, $this->agentMessages($task));
     $this->assertNotNull($this->leaseExpiry($task));
+    $this->messages()->post($other, 'task', (string) $task->uuid(), 'comment', 'nota do outro');
+    $this->assertSame(MessageService::MESSAGE_BUDGET + 1, $this->agentMessages($task));
+    $this->assertNotNull($this->leaseExpiry($task));
     try {
-      $this->messages()->post($other, 'task', (string) $task->uuid(), 'comment', 'nota extra', NULL, NULL, [
-        ['type' => 'agent', 'id' => (string) $agent->uuid()],
-      ]);
+      $this->messages()->post($holder, 'task', (string) $task->uuid(), 'comment', 'nota extra');
       $this->fail('The budget stored another agent message.');
     }
     catch (MessageRejectedException $exception) {
       $this->assertSame(MessageRejectedException::BUDGET, $exception->getMessage());
     }
-    $this->assertSame(MessageService::MESSAGE_BUDGET, $this->agentMessages($task));
+    $this->assertSame(MessageService::MESSAGE_BUDGET + 1, $this->agentMessages($task));
     $this->assertSame(0, $this->messageCount('nota extra'));
+    $this->assertSame(1, $this->messageCount('nota do outro'));
     $this->assertSame('interrupted', $this->executionStatus($claimed));
     $this->assertSame('ready', $this->taskStatus($task));
     $this->assertNull($this->leaseExpiry($task));
@@ -231,6 +235,84 @@ class MentionKernelTest extends KernelTestBase {
     $this->assertSame('duration_budget', $this->failureCode($again));
     $this->assertSame('ready', $this->taskStatus($remote));
     $this->assertNull($this->leaseExpiry($remote));
+  }
+
+  /**
+   * An expired lease is recovered on post and does not raise the budget.
+   *
+   * Reproduces the E2E case where a long-dead lease still looked like an
+   * active execution and duration_budget blocked the agent's reply.
+   */
+  public function testExpiredLeaseDoesNotBlockComments(): void {
+    [, , $board, , $holder] = $this->twoAgents('expirada');
+    $task = $this->readyTask($board, 'MK-T05');
+    $claimed = $this->claims()->claim($holder, (string) $task->uuid());
+    $now = (int) $this->container->get('datetime.time')->getRequestTime();
+    $this->container->get('database')->update('ab_execution_lease')
+      ->fields(['expires_at' => $now - 3600])
+      ->condition('task_id', (int) $task->id())
+      ->execute();
+    $this->container->get('database')->update('ab_execution')
+      ->fields([
+        'lease_expires_at' => $now - 3600,
+        'started_at' => $now - MessageService::DURATION_BUDGET - 60,
+      ])
+      ->condition('uuid', $claimed->executionUuid)
+      ->execute();
+
+    $posted = $this->messages()->post(
+      $holder,
+      'task',
+      (string) $task->uuid(),
+      'comment',
+      'Resposta apos a lease vencer',
+    );
+
+    $this->assertSame('comment', $posted->kind);
+    $this->assertSame(1, $this->messageCount('Resposta apos a lease vencer'));
+    $this->assertSame('interrupted', $this->executionStatus($claimed));
+    $this->assertSame('', $this->failureCode($claimed));
+    $this->assertSame('ready', $this->taskStatus($task));
+    $this->assertNull($this->leaseExpiry($task));
+    $this->assertSame('', $this->activeExecution($task));
+    $events = $this->eventsOf('execution.interrupted');
+    $this->assertNotEmpty($events);
+    $payload = json_decode((string) $events[array_key_last($events)]['payload'], TRUE);
+    $this->assertIsArray($payload);
+    $this->assertSame('expired', $payload['reason'] ?? NULL);
+    $this->assertSame('lease-recovery', $events[array_key_last($events)]['actor_id']);
+  }
+
+  /**
+   * A live execution over the duration budget still ends with the budget.
+   */
+  public function testActiveOverBudgetStillRejected(): void {
+    [, , $board, , $holder] = $this->twoAgents('orcamento-vivo');
+    $task = $this->readyTask($board, 'Ainda viva');
+    $claimed = $this->claims()->claim($holder, (string) $task->uuid());
+    $started = (int) $this->container->get('database')->select('ab_execution', 'e')
+      ->fields('e', ['started_at'])
+      ->condition('uuid', $claimed->executionUuid)
+      ->execute()
+      ->fetchField();
+    $this->container->get('database')->update('ab_execution')
+      ->fields(['started_at' => $started - MessageService::DURATION_BUDGET - 1])
+      ->condition('uuid', $claimed->executionUuid)
+      ->execute();
+
+    try {
+      $this->messages()->post($holder, 'task', (string) $task->uuid(), 'comment', 'ainda na lease');
+      $this->fail('An active over-budget execution stored a message.');
+    }
+    catch (MessageRejectedException $exception) {
+      $this->assertSame(MessageRejectedException::BUDGET, $exception->getMessage());
+    }
+
+    $this->assertSame(0, $this->messageCount('ainda na lease'));
+    $this->assertSame('interrupted', $this->executionStatus($claimed));
+    $this->assertSame('duration_budget', $this->failureCode($claimed));
+    $this->assertSame('ready', $this->taskStatus($task));
+    $this->assertNull($this->leaseExpiry($task));
   }
 
   /**
@@ -408,6 +490,18 @@ class MentionKernelTest extends KernelTestBase {
       ->execute()
       ->fetchField();
     return (string) $status;
+  }
+
+  /**
+   * Returns the active execution id, or an empty string when cleared.
+   */
+  private function activeExecution(Task $task): string {
+    $active = $this->container->get('database')->select('ab_task', 't')
+      ->fields('t', ['active_execution'])
+      ->condition('id', (int) $task->id())
+      ->execute()
+      ->fetchField();
+    return $active === NULL || $active === FALSE ? '' : (string) $active;
   }
 
   /**

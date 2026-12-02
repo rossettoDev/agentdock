@@ -6,6 +6,7 @@ namespace Drupal\ab_ui\Form;
 
 use Drupal\ab_agent\TaskReview;
 use Drupal\ab_agent\TaskReviewRejectedException;
+use Drupal\ab_board\Entity\Board;
 use Drupal\ab_board\Entity\Task;
 use Drupal\ab_board\TaskRepository;
 use Drupal\ab_board\TaskVersionConflictException;
@@ -15,6 +16,7 @@ use Drupal\ab_core\Authorization\ScopedResourceNotFoundException;
 use Drupal\ab_core\Authorization\WorkspacePermission;
 use Drupal\ab_core\Entity\Workspace;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Form\BaseFormIdInterface;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
 
@@ -22,9 +24,20 @@ use Drupal\Core\Form\FormStateInterface;
  * Human approval, rejection and cancellation for one delivery.
  *
  * The version is the one rendered for this editor. The agent does not
- * get these buttons. Attachments and checklists stay out.
+ * get these buttons. Attachments and checklists stay out. The board
+ * only offers approval: dropping a card on Concluída submits that
+ * button, and rejection still needs a reason on the task page.
+ *
+ * Each card gets its own form id. Drupal rebuilds a POST against every
+ * form that shares an id, and one shared id would approve whichever
+ * card was built first.
  */
-final class TaskReviewForm extends FormBase {
+final class TaskReviewForm extends FormBase implements BaseFormIdInterface {
+
+  /**
+   * Task this instance edits. Empty until the board binds a card.
+   */
+  private string $taskUuid = '';
 
   public function __construct(
     private readonly TaskReview $reviews,
@@ -34,16 +47,33 @@ final class TaskReviewForm extends FormBase {
   ) {}
 
   /**
+   * Binds this instance to one task before the form id is chosen.
+   */
+  public function setTaskUuid(string $uuid): void {
+    $this->taskUuid = $uuid;
+  }
+
+  /**
    * {@inheritdoc}
    */
-  public function getFormId() {
+  public function getBaseFormId() {
     return 'ab_ui_task_review';
   }
 
   /**
    * {@inheritdoc}
    */
-  public function buildForm(array $form, FormStateInterface $form_state, string $task_uuid = '') {
+  public function getFormId() {
+    if ($this->taskUuid === '') {
+      return 'ab_ui_task_review';
+    }
+    return 'ab_ui_task_review_' . str_replace('-', '', $this->taskUuid);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function buildForm(array $form, FormStateInterface $form_state, string $task_uuid = '', string $return_to = '') {
     $task = $this->repository->loadAccessibleByUuid($task_uuid);
     if (!$task instanceof Task) {
       return $form;
@@ -60,11 +90,18 @@ final class TaskReviewForm extends FormBase {
       $workspace,
       WorkspacePermission::WRITE,
     );
+    $on_board = $return_to === 'board';
     $form['#id'] = 'ab-ui-task-review-' . $task_uuid;
     $form['task_uuid'] = [
       '#type' => 'hidden',
       '#value' => $task_uuid,
     ];
+    if ($on_board) {
+      $form['return_to'] = [
+        '#type' => 'hidden',
+        '#value' => 'board',
+      ];
+    }
     $form['version'] = [
       '#type' => 'hidden',
       '#default_value' => $task->get('version')->getString(),
@@ -78,20 +115,23 @@ final class TaskReviewForm extends FormBase {
         '#review_op' => 'approve',
         '#attributes' => ['class' => ['ab-button']],
       ];
-      $form['reason'] = [
-        '#type' => 'textfield',
-        '#title' => $this->t('Motivo'),
-        '#maxlength' => 500,
-      ];
-      $form['actions']['reject'] = [
-        '#type' => 'submit',
-        '#value' => $this->t('Rejeitar'),
-        '#name' => 'review_reject',
-        '#review_op' => 'reject',
-        '#attributes' => ['class' => ['ab-button']],
-      ];
+      if (!$on_board) {
+        $form['reason'] = [
+          '#type' => 'textfield',
+          '#title' => $this->t('Motivo'),
+          '#maxlength' => 500,
+        ];
+        $form['actions']['reject'] = [
+          '#type' => 'submit',
+          '#value' => $this->t('Rejeitar'),
+          '#name' => 'review_reject',
+          '#review_op' => 'reject',
+          '#attributes' => ['class' => ['ab-button']],
+        ];
+      }
     }
-    if (in_array($status, ['in_progress', 'in_review'], TRUE) && $can_write) {
+    $can_cancel = in_array($status, ['in_progress', 'in_review'], TRUE) && $can_write;
+    if (!$on_board && $can_cancel) {
       $form['actions']['cancel'] = [
         '#type' => 'submit',
         '#value' => $this->t('Cancelar execução'),
@@ -157,9 +197,30 @@ final class TaskReviewForm extends FormBase {
       $this->messenger()->addError($this->t('Operação não permitida.'));
       return;
     }
+    if ($form_state->getValue('return_to') === 'board') {
+      $this->redirectToBoard($form_state, $uuid);
+      return;
+    }
     $form_state->setRedirect('ab_ui.task_view', ['uuid' => $uuid], [
       'query' => ['tab' => 'atividade'],
     ]);
+  }
+
+  /**
+   * Sends the reviewer back to the board that owns the task.
+   */
+  private function redirectToBoard(FormStateInterface $form_state, string $uuid): void {
+    $task = $this->repository->loadAccessibleByUuid($uuid);
+    $board = NULL;
+    if ($task instanceof Task) {
+      $loaded = $this->entityTypeManager->getStorage('ab_board')->load($task->get('board')->getString());
+      $board = $loaded instanceof Board ? $loaded : NULL;
+    }
+    if (!$board instanceof Board) {
+      $form_state->setRedirect('ab_ui.task_view', ['uuid' => $uuid]);
+      return;
+    }
+    $form_state->setRedirect('ab_ui.board_tasks', ['uuid' => $board->uuid()]);
   }
 
   /**

@@ -312,6 +312,20 @@ class McpAdapterTest extends UnitTestCase {
       $decoded[] = json_decode($row, TRUE);
     }
     $this->assertSame('2025-06-18', $decoded[0]['result']['protocolVersion']);
+    $instructions = $decoded[0]['result']['instructions'];
+    $this->assertIsString($instructions);
+    $this->assertStringContainsString('Call renew_lease before the lease expires', $instructions);
+    $this->assertStringContainsString('new idempotency key', $instructions);
+    $this->assertStringContainsString('A refused lease means stop', $instructions);
+    $renew = NULL;
+    foreach ($decoded[1]['result']['tools'] as $tool) {
+      if (($tool['name'] ?? NULL) === 'renew_lease') {
+        $renew = $tool['description'] ?? NULL;
+      }
+    }
+    $this->assertIsString($renew);
+    $this->assertStringContainsString('Call again before it expires', $renew);
+    $this->assertStringContainsString('new idempotency key', $renew);
     $this->assertSame('list_boards', $decoded[1]['result']['tools'][0]['name']);
     $this->assertFalse($decoded[2]['result']['isError']);
 

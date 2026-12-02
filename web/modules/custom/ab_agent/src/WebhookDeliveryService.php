@@ -284,12 +284,16 @@ final class WebhookDeliveryService {
 
     // Join with grants to ensure board access.
     $query->innerJoin('ab_agent_board_grant', 'g', 'g.agent_id = a.id');
+    $query->addField('g', 'permissions');
     $query->condition('g.board_id', $boardId);
 
-    // Filter to grants that include 'write' permission.
-    $query->where("FIND_IN_SET('write', g.permissions) > 0");
-
     $agents = $query->execute()->fetchAll(\PDO::FETCH_ASSOC);
+
+    // Filter to grants that include 'write' permission (portable across databases).
+    $agents = array_filter($agents, function (array $agent): bool {
+      $permissions = explode(',', (string) $agent['permissions']);
+      return in_array('write', $permissions, TRUE);
+    });
 
     // Filter out agents with empty webhook_url or webhook_secret.
     return array_filter($agents, function (array $agent): bool {

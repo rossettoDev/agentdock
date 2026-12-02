@@ -12,6 +12,8 @@ US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão con
 
 ## Última evidência
 
+Correção PostgreSQL webhooks, 2026-12-02: `WebhookDeliveryServiceTest` e `MessageKernelTest::testWebhookDeliveryWithMention` OK. Substitui `FIND_IN_SET` MySQL-específico por filtro PHP portável; corrige `board->get('title')` para `board->label()` (ab_board usa 'name', não 'title'). Webhook delivery funciona no PostgreSQL.
+
 Webhooks outbound, 2026-12-02: `WebhookDeliveryServiceTest` e `AgentWebhookUiTest` criados. Agentes recebem notificações HTTPS com assinatura HMAC quando mencionados via `@handle` ou campo `mentions`. Prevenção de loop, controle de acesso por grant, UI pt-br para configurar URL/segredo, entrega fire-and-forget sem bloquear mensagem.
 
 MCP, 2026-12-01: `McpAdapterTest` e `McpAdapterHttpTest` OK. O adaptador passa a criar e editar tarefa, listar tarefas, colunas, snapshot e eventos, ler e abrir o fio pelo `task_id`, renovar a lease uma vez e revisar rascunho de memória.

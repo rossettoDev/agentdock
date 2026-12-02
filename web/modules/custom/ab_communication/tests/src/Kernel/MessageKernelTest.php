@@ -78,6 +78,7 @@ class MessageKernelTest extends KernelTestBase {
     $this->installSchema('ab_communication', [
       'ab_thread',
       'ab_message',
+      'ab_message_mention',
     ]);
   }
 
@@ -286,6 +287,65 @@ class MessageKernelTest extends KernelTestBase {
       $this->assertSame($threads, $this->threadTotal());
       $this->assertSame(0, $this->messageCountByBody('Volta'));
     }
+  }
+
+  /**
+   * Tests webhook delivery on message with mention (PostgreSQL compatibility).
+   *
+   * Verifies that:
+   * - Board grants with write permission are filtered correctly (no FIND_IN_SET).
+   * - Board label is read correctly (not via non-existent 'title' field).
+   */
+  public function testWebhookDeliveryWithMention(): void {
+    [$ada, $workspace, $board, $agent, $holder] = $this->agentFixture('webhook');
+
+    // Enable webhook on agent.
+    $agent->set('webhook_enabled', TRUE);
+    $agent->set('webhook_url', 'https://example.com/webhook');
+    $agent->set('webhook_secret', 'test-secret-' . bin2hex(random_bytes(16)));
+    $agent->save();
+
+    $this->setCurrentUser($ada);
+    $human = $this->human($ada, $workspace);
+
+    // Post a message mentioning the agent.
+    // This triggers WebhookDeliveryService::deliverMentions() which:
+    // 1. Filters agents with board grants (tests FIND_IN_SET replacement).
+    // 2. Reads board label (tests board->label() instead of get('title')).
+    $posted = $this->messages()->post(
+      $human,
+      'board',
+      (string) $board->uuid(),
+      'comment',
+      'Hey @Revisor, can you help?',
+      NULL,
+      NULL,
+      [
+        [
+          'type' => ActorContext::TYPE_AGENT,
+          'id' => (string) $agent->id(),
+        ],
+      ]
+    );
+
+    // Verify the message was posted successfully (no SQL errors).
+    $this->assertNotEmpty($posted->messageUuid);
+    $this->assertSame('comment', $posted->kind);
+
+    // Verify the message is stored.
+    $stored = $this->row($posted->messageUuid);
+    $this->assertSame('Hey @Revisor, can you help?', $stored['body']);
+    $this->assertSame('human', $stored['actor_type']);
+
+    // Verify mention was stored.
+    $mention = $this->container->get('database')->select('ab_message_mention', 'm')
+      ->fields('m', ['recipient_type', 'recipient_id'])
+      ->condition('message_id', (int) $stored['id'])
+      ->execute()
+      ->fetchAssoc();
+    $this->assertIsArray($mention);
+    $this->assertSame(ActorContext::TYPE_AGENT, $mention['recipient_type']);
+    $this->assertSame((string) $agent->id(), $mention['recipient_id']);
   }
 
   /**

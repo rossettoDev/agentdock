@@ -88,3 +88,10 @@ services:
     class: Drupal\ab_agent\PageCache\DisallowAgentTokenRequests
     tags:
       - { name: page_cache_request_policy }
+  Drupal\ab_agent\WebhookDeliveryService:
+    arguments:
+      - '@entity_type.manager'
+      - '@database'
+      - '@http_client'
+      - '@datetime.time'
+      - '@logger.factory'

@@ -35,6 +35,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
     'field',
     'text',
     'datetime',
+    'options',
     'ab_core',
     'ab_board',
     'ab_agent',

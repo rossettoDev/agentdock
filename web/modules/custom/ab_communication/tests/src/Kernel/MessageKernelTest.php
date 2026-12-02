@@ -264,6 +264,7 @@ class MessageKernelTest extends KernelTestBase {
       $this->container->get('cache_tags.invalidator'),
       $this->container->get('Drupal\ab_agent\ExecutionWriter'),
       $this->container->get('Drupal\ab_communication\NotificationService'),
+      $this->container->get('Drupal\ab_agent\WebhookDeliveryService'),
     ) extends MessageService {
 
       /**
@@ -323,7 +324,7 @@ class MessageKernelTest extends KernelTestBase {
       [
         [
           'type' => ActorContext::TYPE_AGENT,
-          'id' => (string) $agent->id(),
+          'id' => (string) $agent->uuid(),
         ],
       ]
     );

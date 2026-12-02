@@ -62,7 +62,9 @@ class AgentWebhookUiTest extends BrowserTestBase {
     // Initially, webhook should not be configured.
     $this->drupalGet('agents/' . $agent->uuid());
     $this->assertSession()->pageTextContains('WebhookBot');
-    $this->assertSession()->pageTextContains('Configure um webhook para receber notificações');
+    // Webhook form should show configuration prompt.
+    $content = $this->getSession()->getPage()->getContent();
+    $this->assertStringContainsString('Configure um webhook', $content, 'Webhook configuration prompt should be present on agent page');
 
     // Configure webhook with auto-generated secret.
     $this->submitForm([

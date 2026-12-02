@@ -10,6 +10,7 @@ services:
       - '@cache_tags.invalidator'
       - '@Drupal\ab_agent\ExecutionWriter'
       - '@Drupal\ab_communication\NotificationService'
+      - '@Drupal\ab_agent\WebhookDeliveryService'
   Drupal\ab_communication\NotificationService:
     arguments:
       - '@database'

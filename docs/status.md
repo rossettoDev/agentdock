@@ -2,8 +2,8 @@
 
 O que fazer agora. O histórico com transcrições está congelado em `docs/implementation-status.md`. Evidência nova é uma linha aqui, sem colar a saída do PHPUnit.
 
-**Atualizado:** 2026-12-01
-**Marco:** Colunas do quadro
+**Atualizado:** 2026-12-02
+**Marco:** Webhooks outbound
 **Próxima história:** a definir. US-38, em `docs/backlog-ui-m10.md`, está feita.
 
 ## Feito no M9
@@ -12,7 +12,7 @@ US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão con
 
 ## Última evidência
 
-MCP, 2026-12-01: `McpAdapterTest` OK. A sessão e o `renew_lease` mandam renovar de novo antes do vencimento, com chave nova, e parar se a lease for recusada.
+Webhooks outbound, 2026-12-02: `WebhookDeliveryServiceTest` e `AgentWebhookUiTest` criados. Agentes recebem notificações HTTPS com assinatura HMAC quando mencionados via `@handle` ou campo `mentions`. Prevenção de loop, controle de acesso por grant, UI pt-br para configurar URL/segredo, entrega fire-and-forget sem bloquear mensagem.
 
 MCP, 2026-12-01: `McpAdapterTest` e `McpAdapterHttpTest` OK. O adaptador passa a criar e editar tarefa, listar tarefas, colunas, snapshot e eventos, ler e abrir o fio pelo `task_id`, renovar a lease uma vez e revisar rascunho de memória.
 

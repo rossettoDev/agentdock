@@ -9,6 +9,7 @@ use Drupal\ab_agent\AgentOperationGate;
 use Drupal\ab_agent\AgentTokenScope;
 use Drupal\ab_agent\Entity\Agent;
 use Drupal\ab_agent\ExecutionWriter;
+use Drupal\ab_agent\WebhookDeliveryService;
 use Drupal\ab_board\Entity\Board;
 use Drupal\ab_board\Entity\Task;
 use Drupal\ab_core\Authorization\ActorContext;
@@ -80,6 +81,7 @@ class MessageService {
     private readonly CacheTagsInvalidatorInterface $cacheTagsInvalidator,
     private readonly ExecutionWriter $leases,
     private readonly NotificationService $notifications,
+    private readonly WebhookDeliveryService $webhooks,
   ) {}
 
   /**
@@ -176,6 +178,40 @@ class MessageService {
       $this->cacheTagsInvalidator->invalidateTags([
         'ab_workspace_messages:' . $place['workspaceId'],
       ]);
+
+      // Trigger webhook delivery asynchronously (fire-and-forget).
+      $taskTitle = NULL;
+      $taskStatus = NULL;
+      if ($place['taskId'] > 0) {
+        $task = $this->entityTypeManager->getStorage('ab_task')->load($place['taskId']);
+        if ($task instanceof Task) {
+          $taskTitle = $task->get('title')->getString();
+          $taskStatus = $task->get('status')->getString();
+        }
+      }
+      $board = $place['board'];
+      if ($board instanceof Board) {
+        $this->webhooks->deliverMentions(
+          $actor,
+          $place['workspaceId'],
+          $place['workspaceUuid'],
+          $place['boardId'],
+          $place['boardUuid'],
+          $board->get('title')->getString(),
+          $place['taskId'],
+          $place['taskUuid'],
+          $taskTitle,
+          $taskStatus,
+          $thread['uuid'],
+          $messageUuid,
+          $kind,
+          $body,
+          $replyTo,
+          $now,
+          $mentions
+        );
+      }
+
       return new PostedMessage($messageUuid, $thread['uuid'], $kind);
     }
     catch (MessageRejectedException $exception) {

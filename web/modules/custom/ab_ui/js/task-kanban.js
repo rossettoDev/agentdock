@@ -1,6 +1,9 @@
 /**
  * @file
- * Moves a card by submitting the same transition buttons the keyboard uses.
+ * Moves a card by submitting the same buttons the keyboard uses.
+ *
+ * A drop on Concluída submits Aprovar. That is the human review, not a
+ * status write, so Em andamento and Em revisão stay closed to the drag.
  */
 
 (function (Drupal, once) {
@@ -117,7 +120,10 @@
             }
             event.preventDefault();
             const status = column.getAttribute('data-status');
-            const button = dragged.querySelector('[name="transition_' + status + '"]');
+            let button = dragged.querySelector('[name="transition_' + status + '"]');
+            if (!button && status === 'done') {
+              button = dragged.querySelector('[name="review_approve"]');
+            }
             const cards = column.querySelector('.ab-kanban__cards');
             if (!button || !cards) {
               dragged = null;

@@ -184,6 +184,92 @@ class TaskReviewUiTest extends BrowserTestBase {
   }
 
   /**
+   * Aprovar on the board is the drop target for Concluída.
+   *
+   * The button approves one delivery. A neighbour in review stays put,
+   * and a card that is not a delivery cannot enter that column.
+   */
+  public function testBoardApproveMovesOnlyTheChosenCard(): void {
+    $ada = $this->drupalCreateUser();
+    $viewer = $this->drupalCreateUser();
+    $this->container->get('current_user')->setAccount($ada);
+
+    $workspace = $this->container->get(WorkspaceCreator::class)->create($ada, 'Casa Arraste', 'America/Sao_Paulo');
+    $this->assertInstanceOf(Workspace::class, $workspace);
+    $board = $this->container->get(BoardManager::class)->create($workspace, 'Quadro Arraste', '');
+    $this->assertInstanceOf(Board::class, $board);
+    $agent = $this->container->get(AgentManager::class)->create($workspace, 'Agente do arraste', '', '', TRUE, 2);
+    $this->assertInstanceOf(Agent::class, $agent);
+    $this->container->get(AgentGrantManager::class)->grant($agent, $board, [WorkspacePermission::WRITE]);
+    $issued = $this->container->get(AgentTokenManager::class)->issue($agent, [
+      AgentTokenScope::TASKS_CLAIM,
+      AgentTokenScope::EXECUTIONS_WRITE,
+    ]);
+    $holder = new ActorContext(
+      ActorContext::TYPE_AGENT,
+      (string) $agent->uuid(),
+      (string) $workspace->uuid(),
+      [],
+      $issued->publicId,
+    );
+    $tasks = $this->container->get(TaskManager::class);
+    $this->assertInstanceOf(TaskManager::class, $tasks);
+    $claims = $this->container->get(TaskClaim::class);
+    $this->assertInstanceOf(TaskClaim::class, $claims);
+    $leases = $this->container->get(ExecutionMaintenance::class);
+    $this->assertInstanceOf(ExecutionMaintenance::class, $leases);
+
+    $first = $this->readyTask($tasks, $board, 'Tema que fica');
+    $kept = $claims->claim($holder, (string) $first->uuid());
+    $leases->submit($holder, $kept->executionUuid, $kept->leaseToken, $kept->generation, 'Primeira entrega', []);
+    $second = $this->readyTask($tasks, $board, 'Tema arrastado');
+    $moved = $claims->claim($holder, (string) $second->uuid());
+    $leases->submit($holder, $moved->executionUuid, $moved->leaseToken, $moved->generation, 'Segunda entrega', []);
+    $running = $this->readyTask($tasks, $board, 'Tema em curso');
+    $claims->claim($holder, (string) $running->uuid());
+    $tasks->create($board, ['title' => 'Tema no backlog']);
+
+    $members = $this->container->get(MembershipManager::class);
+    $this->assertInstanceOf(MembershipManager::class, $members);
+    $members->addMember($workspace, (string) $viewer->getAccountName(), 'viewer');
+
+    $this->drupalLogin($ada);
+    $this->drupalGet('boards/' . $board->uuid() . '/tasks');
+    $review = $this->column('Em revisão') . '//article[.//a[normalize-space(.)="Tema arrastado"]]';
+    $this->assertSession()->elementExists('xpath', $review . '[@draggable="true"]');
+    $this->assertSession()->elementAttributeContains('xpath', $review, 'data-targets', 'done');
+    $this->assertSession()->buttonExists('Aprovar');
+    $this->assertSession()->elementNotExists('xpath', $this->column('Em andamento') . '//article[@draggable="true"]');
+    $this->assertSession()->responseContains('data-targets="ready cancelled"');
+    $this->assertSession()->responseNotContains('data-targets="done ');
+    $this->submitForm([], 'Aprovar', 'ab-ui-task-review-' . $second->uuid());
+    $this->assertSession()->pageTextContains('Tarefa aprovada.');
+    $this->assertSession()->elementTextContains('xpath', $this->column('Concluída'), 'Tema arrastado');
+    $this->assertSession()->elementTextContains('xpath', $this->column('Em revisão'), 'Tema que fica');
+    $this->assertSession()->elementTextNotContains('xpath', $this->column('Em revisão'), 'Tema arrastado');
+    $stored = $this->reload($second);
+    $this->assertSame('done', $stored->get('status')->getString());
+    $this->assertSame('', $stored->get('active_execution')->getString());
+    $this->assertSame('in_review', $this->reload($first)->get('status')->getString());
+    $this->assertSame('in_progress', $this->reload($running)->get('status')->getString());
+
+    $this->drupalLogin($viewer);
+    $this->drupalGet('boards/' . $board->uuid() . '/tasks');
+    $this->assertSession()->buttonNotExists('Aprovar');
+    $this->assertSession()->elementNotExists('xpath', '//article[@draggable="true"]');
+    $this->assertSame('in_review', $this->reload($first)->get('status')->getString());
+  }
+
+  /**
+   * XPath of the column whose heading is the given label.
+   */
+  private function column(string $label): string {
+    $section = 'section[contains(@class, "ab-kanban__column")]';
+    $heading = 'h3[contains(normalize-space(.), "' . $label . '")]';
+    return '//' . $section . '[.//' . $heading . ']';
+  }
+
+  /**
    * Creates a task and moves it to ready.
    */
   private function readyTask(TaskManager $tasks, Board $board, string $title): Task {

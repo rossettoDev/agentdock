@@ -12,6 +12,8 @@ US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão con
 
 ## Última evidência
 
+MCP, 2026-12-01: `McpAdapterTest` OK. A sessão e o `renew_lease` mandam renovar de novo antes do vencimento, com chave nova, e parar se a lease for recusada.
+
 MCP, 2026-12-01: `McpAdapterTest` e `McpAdapterHttpTest` OK. O adaptador passa a criar e editar tarefa, listar tarefas, colunas, snapshot e eventos, ler e abrir o fio pelo `task_id`, renovar a lease uma vez e revisar rascunho de memória.
 
 US-38, 2026-11-04: `ColumnManagerKernelTest`, `TaskTransitionKernelTest`, `BoardColumnsUiTest`, `TaskScreensUiTest`, `TaskKanbanUiTest`, `TaskKanbanMoveUiTest` e `TaskTransitionUiTest` OK. O criador gerencia as colunas no quadro; o responsável é um membro do workspace; o arraste cobre as colunas humanas e não entra em andamento, revisão ou concluída.

@@ -33,9 +33,12 @@
       <p>{{ 'Tentativa'|t }} {{ card.attempt }}</p>
       <p>{{ card.execution }}</p>
     {% endif %}
-    {% if card.move_form or card.reorder_form %}
+    {% if card.move_form or card.reorder_form or card.review_form %}
       <details class="ab-card__move">
         <summary>{{ 'Mover'|t }}</summary>
+        {% if card.review_form %}
+          {{ card.review_form }}
+        {% endif %}
         {% if card.move_form %}
           {{ card.move_form }}
         {% endif %}

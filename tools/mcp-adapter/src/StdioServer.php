@@ -144,7 +144,7 @@ final class StdioServer {
         'title' => 'Agent Board',
         'version' => '1.0.0',
       ],
-      'instructions' => 'This process is one agent credential. renew_lease forwards one renewal and this process does not repeat it. Closing this process does not cancel an execution. Creating a task leaves it in backlog. Publishing memory and moving a column stay human.',
+      'instructions' => 'This process is one agent credential. It does not store the lease or renew it again. Call renew_lease before the lease expires, each time with a new idempotency key. A refused lease means stop. Closing this process does not cancel an execution. Creating a task leaves it in backlog. Publishing memory and moving a column stay human.',
     ]);
   }
 

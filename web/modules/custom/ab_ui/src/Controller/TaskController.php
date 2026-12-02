@@ -106,6 +106,11 @@ final class TaskController implements ContainerInjectionInterface {
     $board = $this->visibleBoard($uuid);
     $workspace = $this->tasks->workspaceOf($board);
     $can_write = $this->canWrite($workspace);
+    $can_review = $this->scope->allows(
+      $this->currentUser,
+      $workspace,
+      WorkspacePermission::REVIEW,
+    );
     $archived = (int) $board->get('archived')->getString() === 1;
     $open = $task;
     $cancelled_only = $request->query->get('cancelled') === '1';
@@ -148,7 +153,7 @@ final class TaskController implements ContainerInjectionInterface {
       if (!$this->matchesFilters($task, $priority, $agent, $agents)) {
         continue;
       }
-      $card = $this->card($workspace, $board, $task, $can_write, $agents, $open, $human);
+      $card = $this->card($workspace, $board, $task, $can_write, $can_review, $agents, $open, $human);
       $status = $task->get('status')->getString();
       if ($status === 'cancelled') {
         if (!$today_only) {
@@ -731,6 +736,23 @@ final class TaskController implements ContainerInjectionInterface {
   }
 
   /**
+   * Builds the approval bound to one card on the board.
+   *
+   * The button is the same command as the task page. The drag submits
+   * it when the card lands on Concluída.
+   *
+   * @return array<string, mixed>
+   *   The review form.
+   */
+  private function reviewForm(string $task_uuid): array {
+    $form = $this->classResolver->getInstanceFromDefinition(TaskReviewForm::class);
+    if ($form instanceof TaskReviewForm) {
+      $form->setTaskUuid($task_uuid);
+    }
+    return $this->formBuilder->getForm($form, $task_uuid, 'board');
+  }
+
+  /**
    * Builds the reorder form bound to one task.
    *
    * @return array<string, mixed>
@@ -996,6 +1018,8 @@ final class TaskController implements ContainerInjectionInterface {
    *   Task already loaded for this board.
    * @param bool $can_write
    *   Whether the account can edit tasks.
+   * @param bool $can_review
+   *   Whether the account can approve a delivery.
    * @param array<string, array{id: string, label: string}> $agents
    *   Agents assigned to accessible tasks, keyed by uuid.
    * @param string|null $open
@@ -1011,6 +1035,7 @@ final class TaskController implements ContainerInjectionInterface {
     Board $board,
     Task $task,
     bool $can_write,
+    bool $can_review,
     array $agents,
     ?string $open,
     array $human,
@@ -1025,9 +1050,17 @@ final class TaskController implements ContainerInjectionInterface {
     $assigned = $agent_id !== '' && $agent_id !== '0';
     $status = $task->get('status')->getString();
     $targets = (new TaskTransitionPolicy())->targets($status, $human);
+    if (!$can_write) {
+      $targets = [];
+    }
     $move_form = [];
-    if ($can_write && $targets !== []) {
+    if ($targets !== []) {
       $move_form = $this->transitionForm($task->uuid(), 'board');
+    }
+    $review_form = [];
+    if ($status === 'in_review' && $can_review) {
+      $targets[] = 'done';
+      $review_form = $this->reviewForm((string) $task->uuid());
     }
     $priority = $task->get('priority')->getString();
     $execution = $this->executionLine($workspace, $task);
@@ -1049,8 +1082,9 @@ final class TaskController implements ContainerInjectionInterface {
       'agent_name' => $agent_name,
       'attempt' => $execution['attempt'],
       'execution' => $execution['execution'],
-      'targets' => $can_write ? $targets : [],
+      'targets' => $targets,
       'move_form' => $move_form,
+      'review_form' => $review_form,
     ];
   }
 

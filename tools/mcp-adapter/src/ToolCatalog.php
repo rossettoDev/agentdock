@@ -146,11 +146,11 @@ final class ToolCatalog {
           'description' => 'Date-time, or null to clear the due date.',
         ],
       ], ['task_id', 'idempotency_key', 'version']),
-      self::tool('claim_task', 'Claim a ready task. The lease is returned once and is not stored here.', [
+      self::tool('claim_task', 'Claim a ready task. The lease is returned once and is not stored here. Call renew_lease before it expires.', [
         'task_id' => $uuid + ['description' => 'Task UUID.'],
         'idempotency_key' => $key,
       ], ['task_id', 'idempotency_key']),
-      self::tool('renew_lease', 'Renew one lease. Requires executions:write. This process does not store the lease or repeat the call.', [
+      self::tool('renew_lease', 'Extend the lease by one interval. Call again before it expires, with a new idempotency key. Requires executions:write. This process does not store the lease or repeat the call.', [
         'execution_id' => $uuid + ['description' => 'Execution UUID.'],
         'lease_token' => $lease,
         'idempotency_key' => $key,

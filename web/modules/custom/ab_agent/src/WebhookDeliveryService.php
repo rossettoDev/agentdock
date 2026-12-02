@@ -115,8 +115,13 @@ final class WebhookDeliveryService {
       return;
     }
 
+    // Resolve author info.
+    $authorInfo = $this->resolveAuthorInfo($actor, $workspaceId);
+
     // Build the payload once.
     $payload = $this->buildPayload(
+      $actor,
+      $authorInfo,
       $workspaceUuid,
       $boardUuid,
       $boardTitle,
@@ -173,7 +178,7 @@ final class WebhookDeliveryService {
 
     // Fetch agents whose name matches any handle (case-insensitive).
     $query = $this->database->select('ab_agent', 'a')
-      ->fields('a', ['id', 'name'])
+      ->fields('a', ['uuid'])
       ->condition('a.workspace', $workspaceId)
       ->condition('a.enabled', 1);
 
@@ -184,14 +189,14 @@ final class WebhookDeliveryService {
     }
     $query->condition($or);
 
-    $agents = $query->execute()->fetchAllAssoc('id', \PDO::FETCH_ASSOC);
+    $agents = $query->execute()->fetchAllAssoc('uuid', \PDO::FETCH_ASSOC);
 
     // Map matched agents to normalized mention format.
     $result = [];
     foreach ($agents as $agent) {
       $result[] = [
         'type' => ActorContext::TYPE_AGENT,
-        'id' => (string) $agent['id'],
+        'id' => (string) $agent['uuid'],
       ];
     }
 
@@ -251,26 +256,26 @@ final class WebhookDeliveryService {
     int $workspaceId,
     int $boardId
   ): array {
-    $agentIds = [];
+    $agentUuids = [];
     foreach ($mentions as $mention) {
       if ($mention['type'] === ActorContext::TYPE_AGENT) {
-        $id = (int) $mention['id'];
+        $uuid = (string) $mention['id'];
         // Loop prevention: skip the author.
-        if ($actor->actorType === ActorContext::TYPE_AGENT && $actor->actorId === $id) {
+        if ($actor->actorType === ActorContext::TYPE_AGENT && $actor->actorId === $uuid) {
           continue;
         }
-        $agentIds[] = $id;
+        $agentUuids[] = $uuid;
       }
     }
 
-    if ($agentIds === []) {
+    if ($agentUuids === []) {
       return [];
     }
 
     // Fetch agents with webhooks enabled and board grants.
     $query = $this->database->select('ab_agent', 'a')
       ->fields('a', ['id', 'name', 'webhook_url', 'webhook_secret'])
-      ->condition('a.id', $agentIds, 'IN')
+      ->condition('a.uuid', $agentUuids, 'IN')
       ->condition('a.workspace', $workspaceId)
       ->condition('a.enabled', 1)
       ->condition('a.webhook_enabled', 1)
@@ -297,8 +302,57 @@ final class WebhookDeliveryService {
   }
 
   /**
+   * Resolves author information from the actor context.
+   *
+   * @param \Drupal\ab_core\Authorization\ActorContext $actor
+   *   The actor who created the message.
+   * @param int $workspaceId
+   *   Workspace ID.
+   *
+   * @return array{type: string, id: string, name: string|null}
+   *   Author information.
+   */
+  private function resolveAuthorInfo(ActorContext $actor, int $workspaceId): array {
+    if ($actor->actorType === ActorContext::TYPE_AGENT) {
+      $agentName = $this->database->query(
+        'SELECT name FROM {ab_agent} WHERE uuid = :uuid AND workspace = :workspace',
+        [':uuid' => $actor->actorId, ':workspace' => $workspaceId]
+      )->fetchField();
+      return [
+        'type' => ActorContext::TYPE_AGENT,
+        'id' => $actor->actorId,
+        'name' => is_string($agentName) ? $agentName : NULL,
+      ];
+    }
+
+    if ($actor->actorType === ActorContext::TYPE_HUMAN) {
+      $userData = $this->database->query(
+        'SELECT uuid, name FROM {users} WHERE uid = :uid',
+        [':uid' => (int) $actor->actorId]
+      )->fetchAssoc();
+      if (is_array($userData)) {
+        return [
+          'type' => ActorContext::TYPE_HUMAN,
+          'id' => (string) $userData['uuid'],
+          'name' => (string) $userData['name'],
+        ];
+      }
+    }
+
+    return [
+      'type' => $actor->actorType,
+      'id' => $actor->actorId,
+      'name' => NULL,
+    ];
+  }
+
+  /**
    * Builds the webhook payload.
    *
+   * @param \Drupal\ab_core\Authorization\ActorContext $actor
+   *   The actor who created the message.
+   * @param array{type: string, id: string, name: string|null} $authorInfo
+   *   Author information.
    * @param string $workspaceUuid
    *   Workspace UUID.
    * @param string $boardUuid
@@ -330,6 +384,8 @@ final class WebhookDeliveryService {
    *   Webhook payload.
    */
   private function buildPayload(
+    ActorContext $actor,
+    array $authorInfo,
     string $workspaceUuid,
     string $boardUuid,
     string $boardTitle,
@@ -360,6 +416,7 @@ final class WebhookDeliveryService {
         'id' => $messageUuid,
         'kind' => $messageKind,
         'body' => $messageBody,
+        'author' => $authorInfo,
         'reply_to' => $replyTo,
         'created_at' => gmdate('Y-m-d\TH:i:s\Z', $createdAt),
       ],

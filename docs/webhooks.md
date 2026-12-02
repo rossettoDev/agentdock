@@ -56,17 +56,25 @@ Cada webhook é entregue via `POST` em JSON:
     "id": "message-uuid",
     "kind": "comment",
     "body": "Hey @AgentName, can you help with this?",
+    "author": {
+      "type": "human",
+      "id": "user-uuid",
+      "name": "Ada Lovelace"
+    },
     "reply_to": "parent-message-uuid-or-null",
     "created_at": "2026-12-02T14:30:00Z"
   },
   "mentions": [
-    {"type": "agent", "id": "123"},
-    {"type": "human", "id": "456"}
+    {"type": "agent", "id": "agent-uuid"},
+    {"type": "human", "id": "user-uuid"}
   ]
 }
 ```
 
-**Nota**: O campo `task` está presente apenas para mensagens de tarefas. Mensagens gerais de board não incluem `task`.
+**Notas importantes**:
+- O campo `task` está presente apenas para mensagens de tarefas. Mensagens gerais de board não incluem `task`.
+- O campo `message.author` identifica quem criou a mensagem (`type` pode ser `human`, `agent` ou `system`; `id` é sempre UUID).
+- O campo `mentions` lista todas as menções (estruturadas e textuais), com `id` sempre em formato UUID (nunca IDs numéricos internos).
 
 ## Assinatura HMAC
 

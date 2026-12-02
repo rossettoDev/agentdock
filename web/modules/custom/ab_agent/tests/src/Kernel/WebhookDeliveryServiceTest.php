@@ -35,10 +35,12 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
     'field',
     'text',
     'datetime',
+    'options',
     'ab_core',
     'ab_board',
     'ab_agent',
     'ab_event',
+    'ab_communication',
   ];
 
   /**
@@ -283,6 +285,270 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     // No delivery should happen.
     $this->assertCount(1, $mock);
+  }
+
+  /**
+   * Tests UUID-only mentions without numeric ID duplication.
+   */
+  public function testMentionsUseUuidsOnly(): void {
+    $workspace = Workspace::create([
+      'name' => 'Test Workspace',
+      'timezone' => 'America/Sao_Paulo',
+    ]);
+    $workspace->save();
+
+    $agent = Agent::create([
+      'workspace' => $workspace->id(),
+      'name' => 'UuidBot',
+      'enabled' => TRUE,
+      'concurrency_limit' => 1,
+      'webhook_url' => 'https://example.com/webhook',
+      'webhook_secret' => 'test-secret-' . bin2hex(random_bytes(16)),
+      'webhook_enabled' => TRUE,
+    ]);
+    $agent->save();
+
+    $board = Board::create([
+      'workspace' => $workspace->id(),
+      'title' => 'Test Board',
+    ]);
+    $board->save();
+
+    $this->container->get('database')->insert('ab_agent_board_grant')
+      ->fields([
+        'workspace' => $workspace->id(),
+        'agent_id' => $agent->id(),
+        'board_id' => $board->id(),
+        'permissions' => 'write',
+      ])
+      ->execute();
+
+    $capturedBody = '';
+    $mock = new MockHandler([
+      function ($request) use (&$capturedBody) {
+        $capturedBody = (string) $request->getBody();
+        return new Response(200);
+      },
+    ]);
+    $handlerStack = HandlerStack::create($mock);
+    $httpClient = new Client(['handler' => $handlerStack]);
+    $this->container->set('http_client', $httpClient);
+
+    $service = $this->container->get(WebhookDeliveryService::class);
+
+    $actor = new ActorContext(
+      ActorContext::TYPE_HUMAN,
+      1,
+      (string) $workspace->uuid(),
+      FALSE
+    );
+
+    $service->deliverMentions(
+      $actor,
+      (int) $workspace->id(),
+      (string) $workspace->uuid(),
+      (int) $board->id(),
+      (string) $board->uuid(),
+      $board->get('title')->getString(),
+      0,
+      '',
+      NULL,
+      NULL,
+      'thread-uuid-123',
+      'message-uuid-456',
+      'comment',
+      'Hey @UuidBot, can you help?',
+      NULL,
+      time(),
+      []
+    );
+
+    $payload = json_decode($capturedBody, TRUE);
+    $this->assertIsArray($payload);
+    $this->assertArrayHasKey('mentions', $payload);
+
+    $mentions = $payload['mentions'];
+    $this->assertCount(1, $mentions, 'Should have exactly one mention (no duplicates)');
+
+    $mention = $mentions[0];
+    $this->assertSame(ActorContext::TYPE_AGENT, $mention['type']);
+    $this->assertSame((string) $agent->uuid(), $mention['id'], 'Mention should use UUID, not numeric ID');
+
+    $agentUuid = (string) $agent->uuid();
+    $this->assertMatchesRegularExpression(
+      '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/',
+      $mention['id'],
+      'Mention ID should be a valid UUID'
+    );
+  }
+
+  /**
+   * Tests self-mention loop prevention via text @handle.
+   */
+  public function testTextMentionLoopPrevention(): void {
+    $workspace = Workspace::create([
+      'name' => 'Test Workspace',
+      'timezone' => 'America/Sao_Paulo',
+    ]);
+    $workspace->save();
+
+    $agent = Agent::create([
+      'workspace' => $workspace->id(),
+      'name' => 'LoopBot',
+      'enabled' => TRUE,
+      'concurrency_limit' => 1,
+      'webhook_url' => 'https://example.com/webhook',
+      'webhook_secret' => 'test-secret-' . bin2hex(random_bytes(16)),
+      'webhook_enabled' => TRUE,
+    ]);
+    $agent->save();
+
+    $board = Board::create([
+      'workspace' => $workspace->id(),
+      'title' => 'Test Board',
+    ]);
+    $board->save();
+
+    $this->container->get('database')->insert('ab_agent_board_grant')
+      ->fields([
+        'workspace' => $workspace->id(),
+        'agent_id' => $agent->id(),
+        'board_id' => $board->id(),
+        'permissions' => 'write',
+      ])
+      ->execute();
+
+    $mock = new MockHandler([new Response(200)]);
+    $handlerStack = HandlerStack::create($mock);
+    $httpClient = new Client(['handler' => $handlerStack]);
+    $this->container->set('http_client', $httpClient);
+
+    $service = $this->container->get(WebhookDeliveryService::class);
+
+    $actor = new ActorContext(
+      ActorContext::TYPE_AGENT,
+      (string) $agent->uuid(),
+      (string) $workspace->uuid(),
+      FALSE
+    );
+
+    $service->deliverMentions(
+      $actor,
+      (int) $workspace->id(),
+      (string) $workspace->uuid(),
+      (int) $board->id(),
+      (string) $board->uuid(),
+      $board->get('title')->getString(),
+      0,
+      '',
+      NULL,
+      NULL,
+      'thread-uuid-123',
+      'message-uuid-456',
+      'comment',
+      'I am @LoopBot replying to myself',
+      NULL,
+      time(),
+      []
+    );
+
+    $this->assertCount(1, $mock, 'Self-mention via text @handle should not deliver webhook');
+  }
+
+  /**
+   * Tests webhook payload includes author metadata.
+   */
+  public function testWebhookPayloadIncludesAuthor(): void {
+    $workspace = Workspace::create([
+      'name' => 'Test Workspace',
+      'timezone' => 'America/Sao_Paulo',
+    ]);
+    $workspace->save();
+
+    $agent = Agent::create([
+      'workspace' => $workspace->id(),
+      'name' => 'RecipientBot',
+      'enabled' => TRUE,
+      'concurrency_limit' => 1,
+      'webhook_url' => 'https://example.com/webhook',
+      'webhook_secret' => 'test-secret-' . bin2hex(random_bytes(16)),
+      'webhook_enabled' => TRUE,
+    ]);
+    $agent->save();
+
+    $board = Board::create([
+      'workspace' => $workspace->id(),
+      'title' => 'Test Board',
+    ]);
+    $board->save();
+
+    $this->container->get('database')->insert('ab_agent_board_grant')
+      ->fields([
+        'workspace' => $workspace->id(),
+        'agent_id' => $agent->id(),
+        'board_id' => $board->id(),
+        'permissions' => 'write',
+      ])
+      ->execute();
+
+    $capturedBody = '';
+    $mock = new MockHandler([
+      function ($request) use (&$capturedBody) {
+        $capturedBody = (string) $request->getBody();
+        return new Response(200);
+      },
+    ]);
+    $handlerStack = HandlerStack::create($mock);
+    $httpClient = new Client(['handler' => $handlerStack]);
+    $this->container->set('http_client', $httpClient);
+
+    $service = $this->container->get(WebhookDeliveryService::class);
+
+    $user = $this->container->get('entity_type.manager')
+      ->getStorage('user')
+      ->create([
+        'name' => 'test_human',
+        'mail' => 'test@example.com',
+        'status' => 1,
+      ]);
+    $user->save();
+
+    $actor = new ActorContext(
+      ActorContext::TYPE_HUMAN,
+      (int) $user->id(),
+      (string) $workspace->uuid(),
+      FALSE
+    );
+
+    $service->deliverMentions(
+      $actor,
+      (int) $workspace->id(),
+      (string) $workspace->uuid(),
+      (int) $board->id(),
+      (string) $board->uuid(),
+      $board->get('title')->getString(),
+      0,
+      '',
+      NULL,
+      NULL,
+      'thread-uuid-123',
+      'message-uuid-456',
+      'comment',
+      '@RecipientBot please help',
+      NULL,
+      time(),
+      []
+    );
+
+    $payload = json_decode($capturedBody, TRUE);
+    $this->assertIsArray($payload);
+    $this->assertArrayHasKey('message', $payload);
+    $this->assertArrayHasKey('author', $payload['message']);
+
+    $author = $payload['message']['author'];
+    $this->assertSame(ActorContext::TYPE_HUMAN, $author['type']);
+    $this->assertSame((string) $user->uuid(), $author['id']);
+    $this->assertSame('test_human', $author['name']);
   }
 
   /**

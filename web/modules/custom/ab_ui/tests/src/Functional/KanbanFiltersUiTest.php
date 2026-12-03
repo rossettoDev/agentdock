@@ -142,6 +142,60 @@ class KanbanFiltersUiTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Texto alto');
     $this->assertSession()->pageTextContains('Texto baixo');
     $this->assertSession()->pageTextNotContains('Revisor Alheio');
+
+    $this->drupalGet('boards/' . $board->uuid() . '/tasks', [
+      'query' => ['q' => 'alto'],
+    ]);
+    $this->assertSession()->pageTextContains('Texto alto');
+    $this->assertSession()->pageTextNotContains('Texto baixo');
+    $this->assertSession()->linkExists('Voltar ao quadro');
+    $alta = $this->assertSession()->elementExists('xpath', '//a[normalize-space(.)="Alta"]');
+    $this->assertStringContainsString('q=alto', (string) $alta->getAttribute('href'));
+    $this->assertStringNotContainsString('workspace=', (string) $alta->getAttribute('href'));
+
+    $this->drupalGet('boards/' . $board->uuid() . '/tasks', [
+      'query' => ['q' => 'Alheio'],
+    ]);
+    $this->assertSession()->pageTextContains('Nenhuma tarefa com este filtro.');
+    $this->assertSession()->pageTextNotContains('Texto alto');
+    $this->assertSession()->pageTextNotContains('Revisor Alheio');
+  }
+
+  /**
+   * Concluída starts with ten cards and reveals the rest on request.
+   */
+  public function testDoneColumnPagesExtraCards(): void {
+    $ada = $this->drupalCreateUser();
+    $this->drupalLogin($ada);
+    $this->drupalGet('workspaces/add');
+    $this->submitForm([
+      'name' => 'Casa Concluida',
+      'timezone' => 'America/Sao_Paulo',
+    ], 'Criar workspace');
+    $this->drupalGet('boards/add');
+    $this->submitForm([
+      'name' => 'Quadro Concluido',
+      'description' => '',
+    ], 'Criar board');
+    $board = $this->boardByName('Quadro Concluido');
+    for ($index = 1; $index <= 11; $index++) {
+      $this->storeTask($board, sprintf('Feito %02d', $index), 'done');
+    }
+
+    $this->drupalGet('boards/' . $board->uuid() . '/tasks');
+    $this->assertSame('11', $this->countIn('Concluída'));
+    $this->assertSession()->pageTextContains('Feito 01');
+    $this->assertSession()->pageTextNotContains('Feito 11');
+    $more = $this->assertSession()->elementExists('xpath', '//a[normalize-space(.)="Mostrar mais"]');
+    $this->assertStringContainsString('more=20', (string) $more->getAttribute('href'));
+    $this->assertStringNotContainsString('workspace=', (string) $more->getAttribute('href'));
+
+    $this->drupalGet('boards/' . $board->uuid() . '/tasks', [
+      'query' => ['more' => '20'],
+    ]);
+    $this->assertSession()->pageTextContains('Feito 11');
+    $this->assertSession()->linkNotExists('Mostrar mais');
+    $this->assertSame('11', $this->countIn('Concluída'));
   }
 
   /**

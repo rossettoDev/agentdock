@@ -652,25 +652,56 @@
   }
 }
 
-.ab-board-panel {
-  position: sticky;
-  top: 12px;
+.ab-board-screen.has-panel {
+  display: block;
+}
+
+.ab-board-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
   display: flex;
-  flex-direction: column;
-  max-height: calc(100vh - 84px);
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+}
+
+.ab-board-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 10, 18, 0.72);
+}
+
+.ab-board-panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 1.15fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  width: calc(100vw - 2.5rem);
+  height: calc(100vh - 2.5rem);
+  max-height: calc(100vh - 2.5rem);
   overflow: hidden;
+}
+
+.ab-board-panel__actions {
+  grid-column: 1 / -1;
 }
 
 .ab-board-panel__body {
   overflow: auto;
-  flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
+  padding-right: 1rem;
 }
 
 .ab-board-panel .ab-chat {
   display: flex;
   flex-direction: column;
-  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid #2b4157;
+  padding-left: 1rem;
 }
 
 .ab-chat-thread {
@@ -685,8 +716,9 @@
 }
 
 .ab-board-panel .ab-chat-thread {
-  flex: 0 1 auto;
-  max-height: 240px;
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
 }
 
 .ab-messages > li.ab-message {
@@ -866,12 +898,55 @@
 }
 
 @media (max-width: 768px) {
-  .ab-board-screen.has-panel {
+  .ab-board-panel {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) minmax(14rem, 1fr);
+    width: 100%;
+    height: calc(100vh - 1rem);
+    max-height: calc(100vh - 1rem);
   }
 
-  .ab-board-panel {
-    position: static;
-    max-height: none;
+  .ab-board-panel__body {
+    padding-right: 0;
   }
+
+  .ab-board-panel .ab-chat {
+    border-left: 0;
+    padding-left: 0;
+    border-top: 1px solid #2b4157;
+    padding-top: 0.75rem;
+  }
+}
+
+.ab-kanban-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.ab-kanban-search__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.ab-kanban-search input[type="search"] {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+  background: #0e1c2c;
+  color: #e7f1f8;
+  border: 1px solid #35506b;
+  border-radius: 999px;
+  padding: 8px 14px;
+}
+
+.ab-kanban__more {
+  margin: 8px 0 0;
 }

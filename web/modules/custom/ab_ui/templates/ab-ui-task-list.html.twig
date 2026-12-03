@@ -74,8 +74,17 @@
       <a class="ab-button use-ajax" data-dialog-type="modal" data-dialog-options='{"width":480}' href="{{ add_url }}">{{ 'Criar tarefa'|t }}</a>
     </p>
   {% endif %}
+  <form class="ab-kanban-search" method="get" action="{{ board_url }}" role="search">
+    <label class="ab-kanban-search__label" for="ab-kanban-q">{{ 'Buscar tarefas'|t }}</label>
+    <input id="ab-kanban-q" type="search" name="q" value="{{ search }}" maxlength="80" placeholder="{{ 'Palavra-chave'|t }}">
+    {% if priority %}<input type="hidden" name="priority" value="{{ priority }}">{% endif %}
+    {% if agent %}<input type="hidden" name="agent" value="{{ agent }}">{% endif %}
+    {% if today_only %}<input type="hidden" name="today" value="1">{% endif %}
+    {% if cancelled_only %}<input type="hidden" name="cancelled" value="1">{% endif %}
+    <button class="ab-button" type="submit">{{ 'Buscar'|t }}</button>
+  </form>
   <nav class="ab-kanban-filters" aria-label="{{ 'Filtros do quadro'|t }}">
-    {% if today_only or cancelled_only or priority or agent %}
+    {% if today_only or cancelled_only or priority or agent or search %}
       <a href="{{ board_url }}">{{ 'Voltar ao quadro'|t }}</a>
     {% endif %}
     <a href="{{ today_url }}"{% if today_only %} aria-current="page"{% endif %}>{{ 'Hoje'|t }}</a>
@@ -113,7 +122,7 @@
         <section class="ab-kanban__column" data-status="{{ column.status }}"{% if column.locked %} data-locked="true"{% endif %}>
           <h3>
             {{ column.label }}
-            <span class="ab-kanban__count">{{ column.cards|length }}</span>
+            <span class="ab-kanban__count">{{ column.total }}</span>
           </h3>
           {% if column.hint %}
             <p class="ab-kanban__hint">{{ column.hint }}</p>
@@ -123,19 +132,24 @@
               {{ kanban.card(card) }}
             {% endfor %}
           </div>
+          {% if column.more_url %}
+            <p class="ab-kanban__more"><a href="{{ column.more_url }}">{{ 'Mostrar mais'|t }}</a></p>
+          {% endif %}
         </section>
       {% endfor %}
     </div>
   {% endif %}
   </div>
   {% if panel %}
-    <aside class="ab-board-panel" aria-label="{{ 'Tarefa selecionada'|t }}">
-      <div class="ab-board-panel__body">
+    <div class="ab-board-modal">
+      <a class="ab-board-modal__backdrop" href="{{ panel.close_url }}" aria-label="{{ 'Fechar'|t }}"></a>
+      <aside class="ab-board-panel" role="dialog" aria-modal="true" aria-labelledby="ab-board-panel-title" tabindex="-1">
       <p class="ab-board-panel__actions">
         <a href="{{ panel.close_url }}">{{ 'Fechar'|t }}</a>
         <a href="{{ panel.task_url }}">{{ 'Página da tarefa'|t }}</a>
       </p>
-      <h3>{{ panel.label }}</h3>
+      <div class="ab-board-panel__body">
+      <h3 id="ab-board-panel-title">{{ panel.label }}</h3>
       <p>{{ panel.status }}</p>
       <p>{{ panel.priority }}</p>
       {% if panel.owner %}
@@ -165,7 +179,8 @@
           {{ panel.message_form }}
         {% endif %}
       </div>
-    </aside>
+      </aside>
+    </div>
   {% endif %}
   </div>
 </div>

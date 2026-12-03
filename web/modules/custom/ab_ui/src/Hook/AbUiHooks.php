@@ -177,6 +177,7 @@ final class AbUiHooks {
           'agents' => [],
           'priority' => '',
           'agent' => '',
+          'search' => '',
           'filter_empty' => FALSE,
           'archived' => FALSE,
           'archive_form' => NULL,

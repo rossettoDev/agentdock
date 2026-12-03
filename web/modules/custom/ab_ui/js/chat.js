@@ -81,6 +81,7 @@
       }
       if (event.key === 'Escape') {
         popup.hidden = true;
+        event.stopPropagation();
       }
     });
     popup.addEventListener('mousedown', function (event) {

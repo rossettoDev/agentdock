@@ -58,6 +58,11 @@ final class TaskController implements ContainerInjectionInterface {
   use StringTranslationTrait;
 
   /**
+   * How many concluded cards appear before Mostrar mais.
+   */
+  private const DONE_PAGE = 10;
+
+  /**
    * Statuses rendered as columns. Cancelled stays behind its filter.
    */
   private const COLUMN_STATUSES = [
@@ -119,6 +124,8 @@ final class TaskController implements ContainerInjectionInterface {
     $agents = $this->agentsOnBoard($workspace, $tasks);
     $priority = $this->priorityQuery($request);
     $agent = $this->agentQuery($request, $agents);
+    $text = $this->textQuery($request);
+    $doneLimit = $this->doneLimit($request);
     $human = $this->columns->humanKeys($board);
     $label_of = [];
     $columns = [];
@@ -150,7 +157,7 @@ final class TaskController implements ContainerInjectionInterface {
     }
     $cancelled = [];
     foreach ($tasks as $task) {
-      if (!$this->matchesFilters($task, $priority, $agent, $agents)) {
+      if (!$this->matchesFilters($task, $priority, $agent, $agents, $text)) {
         continue;
       }
       $card = $this->card($workspace, $board, $task, $can_write, $can_review, $agents, $open, $human);
@@ -174,12 +181,25 @@ final class TaskController implements ContainerInjectionInterface {
     }
     else {
       foreach ($columns as $status => $column) {
-        $columns[$status]['cards'] = $this->withReorder($column['cards'], $can_write, $return_to);
+        $cards = $this->withReorder($column['cards'], $can_write, $return_to);
+        $columns[$status]['total'] = count($cards);
+        $columns[$status]['more_url'] = '';
+        $columns[$status]['cards'] = $cards;
+        if ($status === 'done' && count($cards) > $doneLimit) {
+          $columns[$status]['cards'] = array_slice($cards, 0, $doneLimit);
+          $columns[$status]['more_url'] = $this->boardUrl($board, [
+            'today' => $today_only ? '1' : '',
+            'priority' => $priority,
+            'agent' => $agent,
+            'q' => $text,
+            'more' => (string) ($doneLimit + self::DONE_PAGE),
+          ]);
+        }
       }
     }
     $visible = 0;
     foreach ($columns as $column) {
-      $visible += count($column['cards']);
+      $visible += $column['total'] ?? count($column['cards']);
     }
     $shown = $cancelled_only ? count($cancelled) : $visible;
     $cache = $this->cacheMeta($workspace);
@@ -190,8 +210,15 @@ final class TaskController implements ContainerInjectionInterface {
     $cache['contexts'][] = 'url.query_args:today';
     $cache['contexts'][] = 'url.query_args:priority';
     $cache['contexts'][] = 'url.query_args:agent';
+    $cache['contexts'][] = 'url.query_args:q';
+    $cache['contexts'][] = 'url.query_args:more';
     $cache['contexts'][] = 'url.path';
-    $kept = ['priority' => $priority, 'agent' => $agent];
+    $kept = [
+      'priority' => $priority,
+      'agent' => $agent,
+      'q' => $text,
+      'more' => $doneLimit > self::DONE_PAGE ? (string) $doneLimit : '',
+    ];
     $can_manage = $this->scope->allows(
       $this->currentUser,
       $workspace,
@@ -221,11 +248,12 @@ final class TaskController implements ContainerInjectionInterface {
       '#board_url' => $this->boardUrl($board, []),
       '#empty' => $tasks === [],
       '#today_empty' => $today_only && $visible === 0,
-      '#priorities' => $this->priorityLinks($board, $priority, $today_only, $cancelled_only, $agent),
-      '#agents' => $this->agentLinks($board, $agents, $agent, $today_only, $cancelled_only, $priority),
+      '#priorities' => $this->priorityLinks($board, $priority, $today_only, $cancelled_only, $agent, $text, $doneLimit),
+      '#agents' => $this->agentLinks($board, $agents, $agent, $today_only, $cancelled_only, $priority, $text, $doneLimit),
       '#priority' => $priority,
       '#agent' => $agent,
-      '#filter_empty' => ($priority !== '' || $agent !== '') && !$today_only && $shown === 0 && $tasks !== [],
+      '#search' => $text,
+      '#filter_empty' => ($priority !== '' || $agent !== '' || $text !== '') && !$today_only && $shown === 0 && $tasks !== [],
       '#attached' => [
         'library' => ['ab_ui/kanban', 'core/drupal.dialog.ajax'],
         'drupalSettings' => [
@@ -830,6 +858,36 @@ final class TaskController implements ContainerInjectionInterface {
   }
 
   /**
+   * Keeps a short keyword. It only filters tasks already on this board.
+   */
+  private function textQuery(Request $request): string {
+    $text = $request->query->get('q');
+    if (!is_string($text)) {
+      return '';
+    }
+    $text = trim(preg_replace('/\s+/', ' ', $text) ?? '');
+    if (mb_strlen($text) > 80) {
+      return mb_substr($text, 0, 80);
+    }
+    return $text;
+  }
+
+  /**
+   * How many concluded cards to render. The first page is ten.
+   */
+  private function doneLimit(Request $request): int {
+    $more = $request->query->get('more');
+    if (!is_string($more) || preg_match('/^[0-9]+$/', $more) !== 1) {
+      return self::DONE_PAGE;
+    }
+    $limit = (int) $more;
+    if ($limit <= self::DONE_PAGE) {
+      return self::DONE_PAGE;
+    }
+    return min($limit, self::DONE_PAGE * 20);
+  }
+
+  /**
    * Keeps a priority query only when it is one of the stored values.
    */
   private function priorityQuery(Request $request): string {
@@ -868,10 +926,18 @@ final class TaskController implements ContainerInjectionInterface {
    *   Selected agent uuid, or an empty string.
    * @param array<string, array{id: string, label: string}> $agents
    *   Agents assigned to accessible tasks, keyed by uuid.
+   * @param string $text
+   *   Keyword matched against the title and the description.
    */
-  private function matchesFilters(Task $task, string $priority, string $agent, array $agents): bool {
+  private function matchesFilters(Task $task, string $priority, string $agent, array $agents, string $text): bool {
     if ($priority !== '' && $task->get('priority')->getString() !== $priority) {
       return FALSE;
+    }
+    if ($text !== '') {
+      $haystack = mb_strtolower($task->label() . ' ' . $task->get('description')->getString());
+      if (mb_stripos($haystack, mb_strtolower($text)) === FALSE) {
+        return FALSE;
+      }
     }
     if ($agent === '') {
       return TRUE;
@@ -947,12 +1013,17 @@ final class TaskController implements ContainerInjectionInterface {
    *   Whether the cancelled filter is active.
    * @param string $agent
    *   Selected agent uuid, or an empty string.
+   * @param string $text
+   *   Keyword that stays in the links.
+   * @param int $doneLimit
+   *   Concluded cards already requested.
    *
    * @return list<array{label: string, url: string, active: bool}>
    *   One link per stored priority.
    */
-  private function priorityLinks(Board $board, string $current, bool $today, bool $cancelled, string $agent): array {
+  private function priorityLinks(Board $board, string $current, bool $today, bool $cancelled, string $agent, string $text, int $doneLimit): array {
     $links = [];
+    $more = $doneLimit > self::DONE_PAGE ? (string) $doneLimit : '';
     foreach (['low', 'normal', 'high', 'urgent'] as $priority) {
       $links[] = [
         'label' => $this->priorityLabel($priority),
@@ -961,6 +1032,8 @@ final class TaskController implements ContainerInjectionInterface {
           'cancelled' => $cancelled ? '1' : '',
           'priority' => $priority,
           'agent' => $agent,
+          'q' => $text,
+          'more' => $more,
         ]),
         'active' => $current === $priority,
       ];
@@ -983,12 +1056,17 @@ final class TaskController implements ContainerInjectionInterface {
    *   Whether the cancelled filter is active.
    * @param string $priority
    *   Selected priority, or an empty string.
+   * @param string $text
+   *   Keyword that stays in the links.
+   * @param int $doneLimit
+   *   Concluded cards already requested.
    *
    * @return list<array{label: string, url: string, active: bool}>
    *   One link per visible agent.
    */
-  private function agentLinks(Board $board, array $agents, string $current, bool $today, bool $cancelled, string $priority): array {
+  private function agentLinks(Board $board, array $agents, string $current, bool $today, bool $cancelled, string $priority, string $text, int $doneLimit): array {
     $links = [];
+    $more = $doneLimit > self::DONE_PAGE ? (string) $doneLimit : '';
     foreach ($agents as $uuid => $agent) {
       $links[] = [
         'label' => $agent['label'],
@@ -997,6 +1075,8 @@ final class TaskController implements ContainerInjectionInterface {
           'cancelled' => $cancelled ? '1' : '',
           'priority' => $priority,
           'agent' => $uuid,
+          'q' => $text,
+          'more' => $more,
         ]),
         'active' => $current === $uuid,
       ];

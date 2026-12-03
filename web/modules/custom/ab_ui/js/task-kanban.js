@@ -38,6 +38,21 @@
 
   Drupal.behaviors.abUiKanban = {
     attach: function (context) {
+      once('ab-ui-task-modal', '.ab-board-modal', context).forEach(function (modal) {
+        const close = modal.querySelector('.ab-board-panel__actions a');
+        document.addEventListener('keydown', function (event) {
+          if (event.key !== 'Escape' || !modal.isConnected || !close) {
+            return;
+          }
+          const field = event.target && event.target.closest
+            ? event.target.closest('textarea, input, select')
+            : null;
+          if (field) {
+            return;
+          }
+          window.location.assign(close.href);
+        });
+      });
       once('ab-ui-kanban', '.ab-kanban', context).forEach(function (board) {
         let dragged = null;
 

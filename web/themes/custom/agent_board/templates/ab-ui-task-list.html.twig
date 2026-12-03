@@ -132,6 +132,7 @@
   </div>
   {% if panel %}
     <aside class="ab-board-panel" aria-label="{{ 'Tarefa selecionada'|t }}">
+      <div class="ab-board-panel__body">
       <p class="ab-board-panel__actions">
         <a href="{{ panel.close_url }}">{{ 'Fechar'|t }}</a>
         <a href="{{ panel.task_url }}">{{ 'Página da tarefa'|t }}</a>
@@ -152,22 +153,20 @@
         <h4>{{ 'Critérios'|t }}</h4>
         <div class="ab-board-panel__text">{{ panel.criteria }}</div>
       {% endif %}
-      <h4>{{ 'Discussão'|t }}</h4>
-      {% if panel.messages %}
-        <ol class="ab-messages">
-          {% for message in panel.messages %}
-            <li>
-              <p>{{ message.author }} · {{ message.time }}</p>
-              {{ message.body }}
-            </li>
-          {% endfor %}
-        </ol>
-      {% else %}
-        <p>{{ panel.messages_empty }}</p>
-      {% endif %}
-      {% if panel.message_form %}
-        {{ panel.message_form }}
-      {% endif %}
+      </div>
+      <div class="ab-chat">
+        <h4>{{ 'Discussão'|t }}</h4>
+        <div class="ab-chat-thread" data-ab-chat-thread data-ab-sync="messages">
+          {% include '@ab_ui/ab-chat-messages.html.twig' with {
+            messages: panel.messages,
+            empty: panel.messages_empty,
+            can_reply: panel.message_form ? true : false,
+          } %}
+        </div>
+        {% if panel.message_form %}
+          {{ panel.message_form }}
+        {% endif %}
+      </div>
     </aside>
   {% endif %}
   </div>

@@ -241,12 +241,48 @@
       if (parent) {
         Drupal.detachBehaviors(parent);
       }
+      const previous = chatThread(node);
+      const stick = pinnedToLatest(previous);
+      const top = previous ? previous.scrollTop : 0;
       const imported = document.importNode(next, true);
       node.replaceWith(imported);
+      placeThread(imported, stick, top);
       if (imported.parentNode) {
         Drupal.attachBehaviors(imported.parentNode);
       }
     });
+  }
+
+  /**
+   * Finds the scrolling conversation inside a replaced region.
+   */
+  function chatThread(node) {
+    if (node.matches && node.matches('[data-ab-chat-thread]')) {
+      return node;
+    }
+    return node.querySelector ? node.querySelector('[data-ab-chat-thread]') : null;
+  }
+
+  /**
+   * Keeps the reader at the latest message unless they moved up.
+   */
+  function pinnedToLatest(thread) {
+    if (!thread) {
+      return true;
+    }
+    return thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  }
+
+  /**
+   * Restores the thread position after a swap. A fresh node starts at the top.
+   */
+  function placeThread(imported, stick, top) {
+    const thread = chatThread(imported);
+    if (!thread) {
+      return;
+    }
+    thread.scrollTop = stick ? thread.scrollHeight : top;
+    thread.setAttribute('data-ab-chat-placed', 'true');
   }
 
   /**

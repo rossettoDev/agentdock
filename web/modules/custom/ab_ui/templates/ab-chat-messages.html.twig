@@ -1,0 +1,49 @@
+{#
+/**
+ * @file
+ * Renders one conversation as a column of messages.
+ *
+ * Reply stays a sentence the tests and the reader can both see.
+ * The reply button only exists when this screen can send.
+ */
+#}
+{% if messages %}
+  <ol class="ab-messages">
+    {% for message in messages %}
+      <li class="ab-message{{ message.own ? ' is-own' : '' }}"{% if message.uuid %} data-message="{{ message.uuid }}"{% endif %}>
+        <span class="ab-message__avatar" aria-hidden="true">{{ message.author|first|upper }}</span>
+        <div class="ab-message__bubble">
+          <p class="ab-message__meta">
+            <span class="ab-message-author">{{ message.author }}</span>
+            {% if message.actor %}
+              <span class="ab-message-actor">{{ message.actor }}</span>
+            {% endif %}
+            {% if message.kind %}
+              <span class="ab-message-kind">{{ message.kind }}</span>
+            {% endif %}
+            {% if message.when or message.time %}
+              <time>{{ message.when ? message.when : message.time }}</time>
+            {% endif %}
+          </p>
+          {% if message.reply %}
+            <p class="ab-message__reply">{{ 'Em resposta a uma mensagem.'|t }}</p>
+          {% endif %}
+          {% if message.mentions %}
+            <p class="ab-message-mentions">
+              {{ 'Menção:'|t }}
+              {{ message.mentions|join(', ') }}
+            </p>
+          {% endif %}
+          {% if message.body %}
+            <div class="ab-message-body">{{ message.body }}</div>
+          {% endif %}
+          {% if can_reply and message.uuid %}
+            <button type="button" class="ab-chat-reply" data-reply="{{ message.uuid }}">{{ 'Responder'|t }}</button>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ol>
+{% elseif empty %}
+  <p class="ab-chat-empty">{{ empty }}</p>
+{% endif %}

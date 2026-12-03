@@ -12,6 +12,8 @@ US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão con
 
 ## Última evidência
 
+Lease expirada vs budget, 2026-12-02: `MentionKernelTest` (5 testes) e `LeaseKernelTest::testRecoveryRunsOnce` OK. `guardBudget` recupera lazy a lease vencida (`expired` / `lease-recovery`) antes do orçamento; comentário do dono deixa de receber `422/execution_budget_exceeded` por execução zumbi. Lease viva fora do prazo ainda cai em `duration_budget`.
+
 Correções webhook/mensagens, 2026-12-02: `WebhookDeliveryServiceTest` (6 testes), `MessageKernelTest::testBudgetEnforcementScopedToOwner` OK. Cinco correções: (1) Budget exceeded retorna `422/execution_budget_exceeded` em vez de `422/invalid` genérico; (2) `guardBudget` só aplica ao agente dono da execução, não bloqueia nem interrompe outro agente postando na tarefa; (3) Menções deduplicas e sempre UUIDs, nunca IDs numéricos; (4) Loop prevention funciona com `@handle` textual; (5) Payload webhook e API de mensagens incluem `author` (type/id/name). Docs e OpenAPI atualizados.
 
 Correção PostgreSQL webhooks, 2026-12-02: `WebhookDeliveryServiceTest` e `MessageKernelTest::testWebhookDeliveryWithMention` OK. Substitui `FIND_IN_SET` MySQL-específico por filtro PHP portável; corrige `board->get('title')` para `board->label()` (ab_board usa 'name', não 'title'). Webhook delivery funciona no PostgreSQL.

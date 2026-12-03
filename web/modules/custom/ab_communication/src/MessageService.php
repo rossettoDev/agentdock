@@ -9,6 +9,7 @@ use Drupal\ab_agent\AgentOperationGate;
 use Drupal\ab_agent\AgentTokenScope;
 use Drupal\ab_agent\Entity\Agent;
 use Drupal\ab_agent\ExecutionWriter;
+use Drupal\ab_agent\LeaseMutation;
 use Drupal\ab_agent\WebhookDeliveryService;
 use Drupal\ab_board\Entity\Board;
 use Drupal\ab_board\Entity\Task;
@@ -574,13 +575,17 @@ class MessageService {
 
   /**
    * Ends the lease when this execution is over its message budget.
+   *
+   * An already-expired lease is recovered as expired first, matching
+   * the lazy path in ExecutionWriter::mutate, so a stale active
+   * execution cannot block comments until the worker runs.
    */
   private function guardBudget(ActorContext $actor, array $place): void {
     if ($actor->actorType !== ActorContext::TYPE_AGENT || (int) $place['taskId'] <= 0) {
       return;
     }
     $execution = $this->database->query(
-      "SELECT id, uuid, started_at, agent FROM {ab_execution} WHERE task = :task AND status IN ('running', 'waiting_input')",
+      "SELECT e.id, e.uuid, e.started_at, e.agent, l.expires_at AS lease_expires_at FROM {ab_execution} e LEFT JOIN {ab_execution_lease} l ON l.task_id = e.task AND l.execution_id = e.id WHERE e.task = :task AND e.status IN ('running', 'waiting_input')",
       [
         ':task' => (int) $place['taskId'],
       ],
@@ -589,6 +594,22 @@ class MessageService {
       return;
     }
     if ((int) $execution['agent'] !== (int) $place['agentId']) {
+      return;
+    }
+    $now = $this->time->getRequestTime();
+    $leaseExpires = $execution['lease_expires_at'] === NULL || $execution['lease_expires_at'] === ''
+      ? 0
+      : (int) $execution['lease_expires_at'];
+    if ($leaseExpires <= $now) {
+      $recovered = $this->leases->recoverExpiredTask((int) $place['taskId'], $now);
+      if ($recovered instanceof LeaseMutation) {
+        $this->entityTypeManager->getStorage('ab_task')->resetCache([(int) $place['taskId']]);
+        $this->entityTypeManager->getStorage('ab_execution')->resetCache([(int) $execution['id']]);
+        $this->cacheTagsInvalidator->invalidateTags([
+          'ab_workspace_tasks:' . $place['workspaceId'],
+          'ab_agent_signal:' . $execution['agent'],
+        ]);
+      }
       return;
     }
     $started = (int) $execution['started_at'];
@@ -602,7 +623,6 @@ class MessageService {
         ':started' => $started,
       ],
     )->fetchField();
-    $now = $this->time->getRequestTime();
     $overTime = $started > 0 && ($now - $started) >= self::DURATION_BUDGET;
     if ($count < self::MESSAGE_BUDGET && !$overTime) {
       return;

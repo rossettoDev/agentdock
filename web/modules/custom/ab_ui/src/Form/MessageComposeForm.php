@@ -59,6 +59,8 @@ final class MessageComposeForm extends FormBase {
     string $board_uuid = '',
   ) {
     $form['#id'] = 'ab-ui-message-' . $scope . '-' . $target;
+    $form['#attributes']['class'][] = 'ab-chat-composer';
+    $form['#attached']['library'][] = 'ab_ui/chat';
     $form['scope'] = [
       '#type' => 'hidden',
       '#value' => $scope,
@@ -85,17 +87,25 @@ final class MessageComposeForm extends FormBase {
       '#options' => $this->replyOptions($scope, $target),
       '#empty_option' => $this->t('Nenhuma'),
       '#empty_value' => '',
+      '#prefix' => '<details class="ab-chat-advanced"><summary>' . $this->t('Menção e resposta') . '</summary>',
     ];
     $form['mentions'] = [
       '#type' => 'select',
       '#title' => $this->t('Mencionar'),
       '#options' => $this->mentionOptions($scope, $target),
       '#multiple' => TRUE,
+      '#suffix' => '</details>',
     ];
     $form['body'] = [
       '#type' => 'textarea',
       '#title' => $this->t('Mensagem'),
+      '#rows' => 2,
       '#maxlength' => MessageService::BODY_LIMIT,
+      '#attributes' => [
+        'class' => ['ab-chat-input'],
+        'placeholder' => (string) $this->t('Escreva uma mensagem. Use @ para mencionar.'),
+        'autocomplete' => 'off',
+      ],
     ];
     $form['actions'] = [
       '#type' => 'actions',

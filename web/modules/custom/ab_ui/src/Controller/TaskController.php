@@ -1304,11 +1304,14 @@ final class TaskController implements ContainerInjectionInterface {
     foreach ($page->messages as $message) {
       $html = $this->markdown->render($message->body);
       $lines[] = [
+        'uuid' => $message->uuid,
         'author' => $this->messageAuthor($workspace, $message),
         'kind' => $this->messageKind($message->kind),
         'time' => $this->clockLabel($workspace, $message->created),
         'body' => $html === '' ? [] : ['#markup' => $html],
         'reply' => $message->replyTo !== NULL,
+        'own' => $message->actorType === ActorContext::TYPE_HUMAN
+          && $message->actorId === (string) $this->currentUser->id(),
       ];
     }
     return $lines;

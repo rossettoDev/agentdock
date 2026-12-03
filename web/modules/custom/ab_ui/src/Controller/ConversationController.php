@@ -299,6 +299,7 @@ final class ConversationController implements ContainerInjectionInterface {
     foreach ($page->messages as $message) {
       $html = $this->markdown->render($message->body);
       $lines[] = [
+        'uuid' => $message->uuid,
         'author' => $this->author($workspace, $message),
         'actor' => $this->actorLabel($message->actorType),
         'when' => $this->formatWhen($workspace, $message->created),
@@ -306,6 +307,8 @@ final class ConversationController implements ContainerInjectionInterface {
         'body' => $html === '' ? [] : ['#markup' => $html],
         'reply' => $message->replyTo !== NULL,
         'mentions' => $mentions[$message->id] ?? [],
+        'own' => $message->actorType === ActorContext::TYPE_HUMAN
+          && $message->actorId === (string) $this->currentUser->id(),
       ];
     }
     return $lines;

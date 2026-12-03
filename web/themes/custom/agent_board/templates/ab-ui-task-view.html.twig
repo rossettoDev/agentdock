@@ -78,24 +78,12 @@
 
   <section id="ab-task-conversas" data-ab-panel="conversas">
     <h2>{{ 'Conversas'|t }}</h2>
-    <div data-ab-sync="messages">
-      {% if messages %}
-        <ol class="ab-messages">
-          {% for message in messages %}
-            <li>
-              <p>{{ message.author }} — {{ message.kind }}{% if message.time %} — {{ message.time }}{% endif %}</p>
-              {% if message.reply %}
-                <p>{{ 'Em resposta a uma mensagem.'|t }}</p>
-              {% endif %}
-              {% if message.body %}
-                <div class="ab-message-body">{{ message.body }}</div>
-              {% endif %}
-            </li>
-          {% endfor %}
-        </ol>
-      {% else %}
-        <p>{{ messages_empty }}</p>
-      {% endif %}
+    <div class="ab-chat-thread" data-ab-chat-thread data-ab-sync="messages">
+      {% include '@ab_ui/ab-chat-messages.html.twig' with {
+        messages: messages,
+        empty: messages_empty,
+        can_reply: message_form ? true : false,
+      } %}
       {% if questions %}
         <h2>{{ 'Dúvidas'|t }}</h2>
         <ul class="ab-task-questions">

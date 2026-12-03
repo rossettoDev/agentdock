@@ -210,11 +210,17 @@ class ExecutionWriter {
     )->fetchCol();
     $closed = [];
     foreach ($taskIds as $taskId) {
+      $transaction = $this->database->startTransaction();
       try {
-        $mutation = $this->recoverTask((int) $taskId, $now);
+        $mutation = $this->recoverExpiredTask((int) $taskId, $now);
       }
       catch (LeaseRejectedException) {
+        $transaction->rollBack();
         continue;
+      }
+      catch (\Throwable $exception) {
+        $transaction->rollBack();
+        throw $exception;
       }
       if ($mutation instanceof LeaseMutation) {
         $closed[] = $mutation;
@@ -224,85 +230,90 @@ class ExecutionWriter {
   }
 
   /**
-   * Closes one expired lease, or leaves it when the clock no longer applies.
+   * Closes one expired lease inside the caller's open transaction.
+   *
+   * Used by the recovery worker and by message posting, so a stale
+   * lease does not wait for the next maintenance pass. A lease that
+   * was renewed after the caller decided to recover is left alone.
+   *
+   * @return \Drupal\ab_agent\LeaseMutation|null
+   *   The mutation when the lease was interrupted, or NULL when the
+   *   clock no longer applies.
    */
-  private function recoverTask(int $taskId, int $now): ?LeaseMutation {
-    $transaction = $this->database->startTransaction();
-    try {
-      $peek = $this->database->query(
-        'SELECT agent_id FROM {ab_execution_lease} WHERE task_id = :task',
-        [':task' => $taskId],
-      )->fetchAssoc();
-      if (!is_array($peek)) {
-        return NULL;
-      }
-      $this->lockAgent((int) $peek['agent_id']);
-      $task = $this->database->query(
-        'SELECT id, uuid, status, version, board, workspace FROM {ab_task} WHERE id = :id FOR UPDATE',
-        [':id' => $taskId],
-      )->fetchAssoc();
-      $lease = $this->database->query(
-        'SELECT task_id, execution_id, agent_id, token_hash, expires_at, generation FROM {ab_execution_lease} WHERE task_id = :task FOR UPDATE',
-        [':task' => $taskId],
-      )->fetchAssoc();
-      $sameAgent = is_array($lease) && (int) $lease['agent_id'] === (int) $peek['agent_id'];
-      if (!is_array($task) || !is_array($lease) || !$sameAgent || (int) $lease['expires_at'] > $now) {
-        return NULL;
-      }
-      $execution = $this->database->query(
-        'SELECT id, uuid, status, version, task, workspace, agent FROM {ab_execution} WHERE id = :id FOR UPDATE',
-        [':id' => (int) $lease['execution_id']],
-      )->fetchAssoc();
-      if (!is_array($execution) || !in_array((string) $execution['status'], ['running', 'waiting_input'], TRUE)) {
-        return NULL;
-      }
-      $workspaceUuid = $this->database->query(
-        'SELECT uuid FROM {ab_workspace} WHERE id = :id',
-        [':id' => (int) $task['workspace']],
-      )->fetchField();
-      $agentUuid = $this->database->query(
-        'SELECT uuid FROM {ab_agent} WHERE id = :id',
-        [':id' => (int) $lease['agent_id']],
-      )->fetchField();
-      if (!is_string($workspaceUuid) || !is_string($agentUuid) || !is_string($task['uuid']) || !is_string($execution['uuid'])) {
-        return NULL;
-      }
-      $command = new LeaseCommand(
-        (int) $task['workspace'],
-        $workspaceUuid,
-        (int) $lease['agent_id'],
-        $agentUuid,
-        (int) $execution['id'],
-        (string) $execution['uuid'],
-        $taskId,
-        (string) $task['uuid'],
-        (int) $task['board'],
-        '',
-        (string) $lease['token_hash'],
-        (int) $lease['generation'],
-        '',
-      );
-      $closed = $this->close(
-        $command,
-        $task,
-        $execution,
-        'interrupted',
-        '',
-        'expired',
-        'execution.interrupted',
-        ActorContext::TYPE_SYSTEM,
-        'lease-recovery',
-        $now,
-      );
-      if (!$closed) {
-        return NULL;
-      }
-      return new LeaseMutation(LeaseMutation::EXPIRED, NULL, (int) $task['workspace'], $taskId, (int) $execution['id']);
+  public function recoverExpiredTask(int $taskId, ?int $now = NULL): ?LeaseMutation {
+    if (!$this->database->inTransaction()) {
+      throw new \RuntimeException('A lease mutation needs an open transaction.');
     }
-    catch (\Throwable $exception) {
-      $transaction->rollBack();
-      throw $exception;
+    $now ??= $this->time->getRequestTime();
+    $peek = $this->database->query(
+      'SELECT agent_id FROM {ab_execution_lease} WHERE task_id = :task',
+      [':task' => $taskId],
+    )->fetchAssoc();
+    if (!is_array($peek)) {
+      return NULL;
     }
+    $this->lockAgent((int) $peek['agent_id']);
+    $task = $this->database->query(
+      'SELECT id, uuid, status, version, board, workspace FROM {ab_task} WHERE id = :id FOR UPDATE',
+      [':id' => $taskId],
+    )->fetchAssoc();
+    $lease = $this->database->query(
+      'SELECT task_id, execution_id, agent_id, token_hash, expires_at, generation FROM {ab_execution_lease} WHERE task_id = :task FOR UPDATE',
+      [':task' => $taskId],
+    )->fetchAssoc();
+    $sameAgent = is_array($lease) && (int) $lease['agent_id'] === (int) $peek['agent_id'];
+    if (!is_array($task) || !is_array($lease) || !$sameAgent || (int) $lease['expires_at'] > $now) {
+      return NULL;
+    }
+    $execution = $this->database->query(
+      'SELECT id, uuid, status, version, task, workspace, agent FROM {ab_execution} WHERE id = :id FOR UPDATE',
+      [':id' => (int) $lease['execution_id']],
+    )->fetchAssoc();
+    if (!is_array($execution) || !in_array((string) $execution['status'], ['running', 'waiting_input'], TRUE)) {
+      return NULL;
+    }
+    $workspaceUuid = $this->database->query(
+      'SELECT uuid FROM {ab_workspace} WHERE id = :id',
+      [':id' => (int) $task['workspace']],
+    )->fetchField();
+    $agentUuid = $this->database->query(
+      'SELECT uuid FROM {ab_agent} WHERE id = :id',
+      [':id' => (int) $lease['agent_id']],
+    )->fetchField();
+    if (!is_string($workspaceUuid) || !is_string($agentUuid) || !is_string($task['uuid']) || !is_string($execution['uuid'])) {
+      return NULL;
+    }
+    $command = new LeaseCommand(
+      (int) $task['workspace'],
+      $workspaceUuid,
+      (int) $lease['agent_id'],
+      $agentUuid,
+      (int) $execution['id'],
+      (string) $execution['uuid'],
+      $taskId,
+      (string) $task['uuid'],
+      (int) $task['board'],
+      '',
+      (string) $lease['token_hash'],
+      (int) $lease['generation'],
+      '',
+    );
+    $closed = $this->close(
+      $command,
+      $task,
+      $execution,
+      'interrupted',
+      '',
+      'expired',
+      'execution.interrupted',
+      ActorContext::TYPE_SYSTEM,
+      'lease-recovery',
+      $now,
+    );
+    if (!$closed) {
+      return NULL;
+    }
+    return new LeaseMutation(LeaseMutation::EXPIRED, NULL, (int) $task['workspace'], $taskId, (int) $execution['id']);
   }
 
   /**

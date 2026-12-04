@@ -16,10 +16,11 @@ use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 
 /**
- * Applies the pilot memory matrix from ADR 003 and ADR 004.
+ * Applies memory visibility and mutation rules.
  *
  * Agents follow Catalog::visible(): missing board read grant is 404 before
  * AgentOperationGate (which alone would be 403 and confirm the resource).
+ * Entries are created already published; agents never archive.
  */
 final class MemoryAccessPolicy {
 
@@ -30,12 +31,12 @@ final class MemoryAccessPolicy {
   ) {}
 
   /**
-   * Allows creating a draft.
+   * Allows creating a published memory entry.
    *
    * @param \Drupal\ab_core\Authorization\ActorContext $actor
    *   Authenticated actor.
    * @param \Drupal\ab_board\Entity\Board|null $board
-   *   Board for agent drafts; optional for humans.
+   *   Board for agent entries; optional for humans.
    *
    * @throws \Drupal\ab_core\Authorization\ScopedResourceNotFoundException
    * @throws \Drupal\ab_core\Authorization\ScopedOperationDeniedException
@@ -69,9 +70,6 @@ final class MemoryAccessPolicy {
   public function assertCanRead(ActorContext $actor, array $entry, ?Board $board): void {
     $status = (string) $entry['status'];
     if ($actor->actorType === ActorContext::TYPE_AGENT) {
-      if ($status === 'draft') {
-        throw new ScopedResourceNotFoundException();
-      }
       if (!in_array($status, ['published', 'archived'], TRUE)) {
         throw new ScopedResourceNotFoundException();
       }
@@ -82,16 +80,10 @@ final class MemoryAccessPolicy {
     if ($actor->actorType !== ActorContext::TYPE_HUMAN || !$actor->allows(WorkspacePermission::READ)) {
       throw new ScopedOperationDeniedException();
     }
-    if ($status === 'draft' && !$actor->allows(WorkspacePermission::REVIEW)) {
-      // Own-draft read with write is allowed later via author check in service.
-      if (!$actor->allows(WorkspacePermission::WRITE)) {
-        throw new ScopedOperationDeniedException();
-      }
-    }
   }
 
   /**
-   * Allows appending a draft revision.
+   * Allows appending a revision on a published entry.
    *
    * @param \Drupal\ab_core\Authorization\ActorContext $actor
    *   Authenticated actor.
@@ -106,8 +98,8 @@ final class MemoryAccessPolicy {
    * @throws \Drupal\ab_memory\MemoryRejectedException
    */
   public function assertCanRevise(ActorContext $actor, array $entry, ?Board $board): void {
-    if ((string) $entry['status'] !== 'draft') {
-      throw new MemoryRejectedException('Only draft memory can be revised.');
+    if ((string) $entry['status'] !== 'published') {
+      throw new MemoryRejectedException('Only published memory can be revised.');
     }
     if ($actor->actorType === ActorContext::TYPE_AGENT) {
       $visible = $this->requireVisibleBoard($actor, $board);
@@ -120,31 +112,7 @@ final class MemoryAccessPolicy {
   }
 
   /**
-   * Allows publishing a draft. Humans with review only.
-   *
-   * @param \Drupal\ab_core\Authorization\ActorContext $actor
-   *   Authenticated actor.
-   * @param array<string, mixed> $entry
-   *   Entry row.
-   * @param \Drupal\ab_board\Entity\Board|null $board
-   *   Board of the entry when present.
-   *
-   * @throws \Drupal\ab_core\Authorization\ScopedResourceNotFoundException
-   * @throws \Drupal\ab_core\Authorization\ScopedOperationDeniedException
-   * @throws \Drupal\ab_memory\MemoryRejectedException
-   */
-  public function assertCanPublish(ActorContext $actor, array $entry, ?Board $board): void {
-    $this->assertAgentCannotMutateStatus($actor, $board);
-    if ($actor->actorType !== ActorContext::TYPE_HUMAN || !$actor->allows(WorkspacePermission::REVIEW)) {
-      throw new ScopedOperationDeniedException();
-    }
-    if ((string) $entry['status'] !== 'draft') {
-      throw new MemoryRejectedException('Only a draft can be published.');
-    }
-  }
-
-  /**
-   * Allows archiving. Humans with review only.
+   * Allows archiving. Humans with write only; agents receive 404/403.
    *
    * @param \Drupal\ab_core\Authorization\ActorContext $actor
    *   Authenticated actor.
@@ -158,17 +126,17 @@ final class MemoryAccessPolicy {
    * @throws \Drupal\ab_memory\MemoryRejectedException
    */
   public function assertCanArchive(ActorContext $actor, array $entry, ?Board $board): void {
-    $this->assertAgentCannotMutateStatus($actor, $board);
-    if ($actor->actorType !== ActorContext::TYPE_HUMAN || !$actor->allows(WorkspacePermission::REVIEW)) {
+    $this->assertAgentCannotArchive($actor, $board);
+    if ($actor->actorType !== ActorContext::TYPE_HUMAN || !$actor->allows(WorkspacePermission::WRITE)) {
       throw new ScopedOperationDeniedException();
     }
-    if (!in_array((string) $entry['status'], ['draft', 'published'], TRUE)) {
-      throw new MemoryRejectedException('Only draft or published memory can be archived.');
+    if ((string) $entry['status'] !== 'published') {
+      throw new MemoryRejectedException('Only published memory can be archived.');
     }
   }
 
   /**
-   * Allows linking two entries the caller can revise in the workspace.
+   * Allows linking two entries the caller can write in the workspace.
    *
    * @throws \Drupal\ab_core\Authorization\ScopedOperationDeniedException
    */
@@ -235,14 +203,14 @@ final class MemoryAccessPolicy {
   }
 
   /**
-   * Agents never publish/archive; invisible entries stay 404.
+   * Agents never archive; invisible entries stay 404.
    *
    * @param \Drupal\ab_core\Authorization\ActorContext $actor
    *   Authenticated actor.
    * @param \Drupal\ab_board\Entity\Board|null $board
    *   Board of the entry when present.
    */
-  private function assertAgentCannotMutateStatus(ActorContext $actor, ?Board $board): void {
+  private function assertAgentCannotArchive(ActorContext $actor, ?Board $board): void {
     if ($actor->actorType !== ActorContext::TYPE_AGENT) {
       return;
     }

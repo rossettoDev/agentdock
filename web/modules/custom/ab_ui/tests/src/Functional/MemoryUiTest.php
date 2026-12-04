@@ -75,7 +75,7 @@ class MemoryUiTest extends BrowserTestBase {
     $this->assertSession()->elementExists('css', 'nav.ab-memory-filters[aria-label]');
 
     $this->seedMemory($ada, $workspace, $board, 'Decisão do claim', 'Usamos claim atômico.', 'decision', 'published');
-    $this->seedMemory($ada, $workspace, $board, 'Rascunho interno', 'Ainda em edição.', 'fact', 'draft');
+    $this->seedMemory($ada, $workspace, $board, 'Lição arquivada', 'Registro antigo.', 'lesson', 'archived');
     
     // Ensure memory entries are visible in the UI.
     $this->getSession()->reload();
@@ -83,21 +83,21 @@ class MemoryUiTest extends BrowserTestBase {
     $this->drupalGet('memory');
     $this->assertSession()->pageTextContains('Total visível: 2');
     $this->assertSession()->linkExists('Decisão do claim');
-    $this->assertSession()->linkExists('Rascunho interno');
+    $this->assertSession()->linkExists('Lição arquivada');
     $this->assertSession()->pageTextContains('Publicada');
-    $this->assertSession()->pageTextContains('Rascunho');
+    $this->assertSession()->pageTextContains('Arquivada');
     $this->assertSession()->pageTextContains('Manual');
     $this->assertSession()->pageTextContains('Revisão 1');
 
     $this->drupalGet('memory', ['query' => ['status' => 'published']]);
     $this->assertSession()->linkExists('Decisão do claim');
-    $this->assertSession()->linkNotExists('Rascunho interno');
+    $this->assertSession()->linkNotExists('Lição arquivada');
     $this->assertSession()->elementExists('css', 'nav.ab-memory-filters a[aria-current="page"]');
 
     $this->drupalGet('memory', ['query' => ['q' => 'claim']]);
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->linkExists('Decisão do claim');
-    $this->assertSession()->linkNotExists('Rascunho interno');
+    $this->assertSession()->linkNotExists('Lição arquivada');
 
     $this->clickLink('Decisão do claim');
     $this->assertSession()->statusCodeEquals(200);
@@ -135,7 +135,7 @@ class MemoryUiTest extends BrowserTestBase {
   }
 
   /**
-   * Create, revise with diff, publish, archive and revision nav respect policy.
+   * Create published memory, revise with diff, edit, archive and revision nav.
    */
   public function testMemoryDraftEditPublishAndRevisions(): void {
     $ada = $this->drupalCreateUser();
@@ -173,18 +173,18 @@ class MemoryUiTest extends BrowserTestBase {
       'content_markdown' => "Usamos claim.\n<script>alert(1)</script>",
       'board_id' => (string) $board->uuid(),
       'tags' => 'claim, lease',
-    ], 'Criar rascunho');
+    ], 'Publicar memória');
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('Rascunho criado.');
+    $this->assertSession()->pageTextContains('Memória publicada.');
     $this->assertSession()->pageTextContains('Política de claim');
-    $this->assertSession()->pageTextContains('Rascunho');
+    $this->assertSession()->pageTextContains('Publicada');
     $this->assertSession()->pageTextContains('Usamos claim.');
     $this->assertSession()->responseNotContains('<script>alert(1)</script>');
-    $this->assertSession()->buttonExists('Publicar');
+    $this->assertSession()->buttonNotExists('Publicar');
     $this->assertSession()->buttonExists('Arquivar');
-    $this->assertSession()->linkExists('Editar rascunho');
+    $this->assertSession()->linkExists('Editar memória');
 
-    $this->clickLink('Editar rascunho');
+    $this->clickLink('Editar memória');
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->fieldValueEquals('title', 'Política de claim');
     $this->submitForm([
@@ -199,19 +199,11 @@ class MemoryUiTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Revisão 2');
     $this->assertSession()->elementExists('css', 'section.ab-memory-revisions');
     $this->assertSession()->pageTextContains('Diff entre revisões');
-
-    $this->submitForm([], 'Publicar');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('Memória publicada.');
     $this->assertSession()->pageTextContains('Publicada');
-    $this->assertSession()->linkNotExists('Editar rascunho');
     $this->assertSession()->buttonNotExists('Publicar');
     $this->assertSession()->buttonExists('Arquivar');
 
     $uuid = $this->memoryUuidByTitle('Política de claim');
-    $this->drupalGet('memory/' . $uuid . '/edit');
-    $this->assertSession()->statusCodeEquals(403);
-
     $this->drupalGet('memory/' . $uuid);
     $this->assertSession()->statusCodeEquals(200);
     $this->submitForm([], 'Arquivar');
@@ -219,6 +211,8 @@ class MemoryUiTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Memória arquivada.');
     $this->assertSession()->pageTextContains('Arquivada');
     $this->assertSession()->buttonNotExists('Arquivar');
+    $this->drupalGet('memory/' . $uuid . '/edit');
+    $this->assertSession()->statusCodeEquals(403);
 
     $manager = $this->container->get(MembershipManager::class);
     $this->assertInstanceOf(MembershipManager::class, $manager);
@@ -271,8 +265,9 @@ class MemoryUiTest extends BrowserTestBase {
     ]);
     $this->assertNotNull($created);
     $this->assertNotEmpty($created->uuid);
-    if ($status === 'published') {
-      $memory->publish($actor, $created->uuid, $created->version);
+    $this->assertSame('published', $created->status);
+    if ($status === 'archived') {
+      $memory->archive($actor, $created->uuid, $created->version);
     }
     // Ensure transaction is committed before continuing.
     \Drupal::database()->query('SELECT 1')->fetchField();

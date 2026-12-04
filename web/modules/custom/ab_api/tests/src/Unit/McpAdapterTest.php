@@ -58,6 +58,7 @@ class McpAdapterTest extends UnitTestCase {
       'search_memory',
       'get_memory',
       'list_memory_revisions',
+      'publish_memory',
       'create_memory_draft',
       'revise_memory',
     ], $names);
@@ -151,9 +152,9 @@ class McpAdapterTest extends UnitTestCase {
     $gateway->call('list_memory_revisions', ['memory_id' => $memory]);
     $client->response = ['status' => 201, 'json' => ['data' => [
       'id' => $memory,
-      'status' => 'draft',
+      'status' => 'published',
     ]]];
-    $drafted = $gateway->call('create_memory_draft', [
+    $drafted = $gateway->call('publish_memory', [
       'idempotency_key' => $key,
       'title' => 'Lição',
       'content_markdown' => 'Heartbeat a cada 30s.',

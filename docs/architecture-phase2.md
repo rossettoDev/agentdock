@@ -45,7 +45,7 @@ A API e a UI utilizam os mesmos serviços. A pesquisa deve filtrar por workspace
 
 ## 4. Modelo de dados proposto
 
-- `ab_memory_entry`: id interno, UUID, workspace_id, board_id opcional, task_id opcional, title, kind (`decision`, `fact`, `procedure`, `lesson`, `summary`), status (`draft`, `published`, `archived`), current_revision_id, tags, created_at, updated_at.
+- `ab_memory_entry`: id interno, UUID, workspace_id, board_id opcional, task_id opcional, title, kind (`decision`, `fact`, `procedure`, `lesson`, `summary`), status (`published`, `archived`), current_revision_id, tags, created_at, updated_at.
 - `ab_memory_revision`: id, entry_id, version inteiro, content_markdown, content_hash, author_type, author_id, source_type (`manual`, `task`, `execution`, `message`), source_id, created_at, change_reason. Unicidade `(entry_id, version)`.
 - `ab_memory_link`: from_entry, to_entry, relation (`related`, `supersedes`, `contradicts`, `supports`); somente mesmo workspace; sem links duplicados.
 - `ab_memory_source`: referência tipada à origem, com snapshot mínimo e indicação se a fonte ainda pode ser consultada; não duplicar conversas completas.
@@ -69,13 +69,13 @@ API, caminhos relativos à base existente:
 - `GET /workspaces/{w}/memory?board={uuid}&q=...` — busca autorizada, paginada.
 - `POST /workspaces/{w}/memory` — cria rascunho; idempotência obrigatória.
 - `GET /workspaces/{w}/memory/{id}` — conteúdo, revisão e fontes.
-- `PATCH /workspaces/{w}/memory/{id}` — cria nova revisão em rascunho com `If-Match`; retorna 422 se status não for `draft`.
-- `POST /workspaces/{w}/memory/{id}/publish` — publicação autorizada (apenas humano com `review`).
-- `POST /workspaces/{w}/memory/{id}/archive` — arquivamento autorizado (apenas humano com `review`).
+- `POST /workspaces/{w}/memory` — cria entry já `published` (agente com `memory:write` + grant; humano com `write`).
+- `PATCH /workspaces/{w}/memory/{id}` — cria nova revisão publicada com `If-Match`; retorna 422 se status não for `published`.
+- `POST /workspaces/{w}/memory/{id}/archive` — arquivamento autorizado (humano com `write`).
 - `GET /workspaces/{w}/memory/{id}/revisions` — histórico.
 - `GET /workspaces/{w}/memory/export` — exportação de escopo autorizado (assíncrona para coleções grandes, futura).
 
-Ferramentas MCP iniciais: `search_memory`, `get_memory`, `create_memory_draft`, `list_memory_revisions`. Publicar/arquivar permanece operação humana inicialmente. Identidade é derivada da credencial do processo; nem agente nem workspace são selecionados livremente em argumentos.
+Ferramentas MCP: `search_memory`, `get_memory`, `list_memory_revisions`, `publish_memory` (alias `create_memory_draft`), `revise_memory`. Arquivar permanece operação humana. Identidade é derivada da credencial do processo; nem agente nem workspace são selecionados livremente em argumentos.
 
 Respostas de busca incluem `memory_id`, `revision`, `title`, `excerpt`, `source`, `updated_at`; retornam no máximo o contexto necessário. `Cache-Control: private, no-store` e erros Problem Details, como na API atual. Definir limites de tamanho antes de implementar.
 

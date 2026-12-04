@@ -29,7 +29,7 @@ use Drupal\user\Entity\User;
 use Drupal\user\UserInterface;
 
 /**
- * Verifies draft, revise, publish, archive, events and authorship.
+ * Verifies create, revise, archive, events and authorship.
  *
  * @group ab_memory
  */
@@ -82,7 +82,7 @@ class MemoryServiceKernelTest extends KernelTestBase {
   }
 
   /**
-   * A human creates, revises, publishes and archives with events and hash.
+   * A human creates published memory, revises and archives with events and hash.
    */
   public function testHumanLifecycleRecordsEventsWithoutMarkdown(): void {
     [$ada, $workspace, $board] = $this->fixture('Casa');
@@ -95,7 +95,7 @@ class MemoryServiceKernelTest extends KernelTestBase {
       'tags' => ['claim'],
       'source_type' => 'manual',
     ]);
-    $this->assertSame('draft', $created->status);
+    $this->assertSame('published', $created->status);
     $this->assertSame(1, $created->version);
     $this->assertSame(1, $created->revisionVersion);
     $this->assertSame(hash('sha256', 'Usamos claim atômico.'), $created->contentHash);
@@ -107,16 +107,14 @@ class MemoryServiceKernelTest extends KernelTestBase {
       'change_reason' => 'Detalhe',
     ], $created->version);
     $this->assertSame(2, $revised->version);
+    $this->assertSame('published', $revised->status);
     $this->assertSame(2, $revised->revisionVersion);
     $this->assertSame(2, $this->revisionCount($created->uuid));
 
-    $published = $this->memory()->publish($human, $created->uuid, $revised->version);
-    $this->assertSame('published', $published->status);
-    $this->assertSame(3, $published->version);
-    $this->assertSame(2, $published->revisionVersion);
-
-    $archived = $this->memory()->archive($human, $created->uuid, $published->version);
+    $archived = $this->memory()->archive($human, $created->uuid, $revised->version);
     $this->assertSame('archived', $archived->status);
+    $this->assertSame(3, $archived->version);
+    $this->assertSame(2, $archived->revisionVersion);
 
     $createdEvent = $this->eventsOf('memory.created')[0];
     $payload = json_decode((string) $createdEvent['payload'], TRUE);
@@ -126,7 +124,7 @@ class MemoryServiceKernelTest extends KernelTestBase {
     $this->assertSame('human', $createdEvent['actor_type']);
     $this->assertSame((string) $ada->id(), $createdEvent['actor_id']);
     $this->assertCount(1, $this->eventsOf('memory.revised'));
-    $this->assertCount(1, $this->eventsOf('memory.published'));
+    $this->assertCount(0, $this->eventsOf('memory.published'));
     $this->assertCount(1, $this->eventsOf('memory.archived'));
     $this->assertSame(2, $this->sourceCount($created->uuid));
   }
@@ -189,7 +187,7 @@ class MemoryServiceKernelTest extends KernelTestBase {
   }
 
   /**
-   * Agents write board drafts; forged authorship and secrets are refused.
+   * Agents publish board memory; forged authorship and secrets are refused.
    */
   public function testAgentDraftAndGuards(): void {
     [$ada, $workspace, $board] = $this->fixture('Agente');
@@ -216,24 +214,18 @@ class MemoryServiceKernelTest extends KernelTestBase {
       'board_id' => (string) $board->uuid(),
       'source_type' => 'manual',
     ]);
+    $this->assertSame('published', $draft->status);
     $this->assertSame('agent', $draft->authorType);
     $this->assertSame((string) $agent->uuid(), $draft->authorId);
     $this->assertSame('manual', $draft->sourceType);
+    $this->assertSame($draft->uuid, $this->memory()->get($actor, $draft->uuid)->uuid);
 
     try {
-      $this->memory()->get($actor, $draft->uuid);
-      $this->fail('An agent read its own draft.');
-    }
-    catch (ScopedResourceNotFoundException) {
-      $this->assertSame('draft', $draft->status);
-    }
-
-    try {
-      $this->memory()->publish($actor, $draft->uuid, $draft->version);
-      $this->fail('An agent published memory.');
+      $this->memory()->archive($actor, $draft->uuid, $draft->version);
+      $this->fail('An agent archived memory.');
     }
     catch (ScopedOperationDeniedException) {
-      $this->assertSame('draft', $this->memory()->get($human, $draft->uuid)->status);
+      $this->assertSame('published', $this->memory()->get($human, $draft->uuid)->status);
     }
 
     try {
@@ -272,7 +264,7 @@ class MemoryServiceKernelTest extends KernelTestBase {
       $this->fail('An agent read workspace-only memory.');
     }
     catch (ScopedResourceNotFoundException) {
-      $this->assertSame('draft', $workspaceOnly->status);
+      $this->assertSame('published', $workspaceOnly->status);
     }
 
     $other = $this->memory()->createDraft($human, [

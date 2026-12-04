@@ -269,7 +269,7 @@ final class ToolCatalog {
         ],
         'status' => [
           'type' => 'string',
-          'enum' => ['draft', 'published', 'archived'],
+          'enum' => ['published', 'archived'],
           'description' => 'Status filter. The API defaults to published.',
         ],
         'board_id' => $uuid + ['description' => 'Board UUID filter.'],
@@ -284,7 +284,7 @@ final class ToolCatalog {
         'cursor' => $cursor,
         'limit' => $limit,
       ], ['memory_id']),
-      self::tool('create_memory_draft', 'Create a memory draft. Authorship comes from the process credential.', [
+      self::tool('publish_memory', 'Publish memory immediately. Authorship comes from the process credential. Requires memory:write. Visible to other agents with memory:read on the board. create_memory_draft is a backwards-compatible alias.', [
         'idempotency_key' => $key,
         'title' => [
           'type' => 'string',
@@ -323,13 +323,52 @@ final class ToolCatalog {
           'maxLength' => 500,
         ],
       ], ['idempotency_key', 'title', 'content_markdown', 'kind']),
-      self::tool('revise_memory', 'Revise a draft. Requires memory:write. Does not publish or archive. A draft stays invisible to get_memory until a human publishes it.', [
-        'memory_id' => $uuid + ['description' => 'Memory UUID returned by create_memory_draft.'],
+      self::tool('create_memory_draft', 'Alias of publish_memory. Creates published memory immediately; no human approval. Prefer publish_memory.', [
+        'idempotency_key' => $key,
+        'title' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 255,
+        ],
+        'content_markdown' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 65536,
+        ],
+        'kind' => [
+          'type' => 'string',
+          'maxLength' => 32,
+        ],
+        'board_id' => $uuid + ['description' => 'Board UUID. Required for agents.'],
+        'task_id' => $uuid + ['description' => 'Optional task UUID.'],
+        'tags' => [
+          'type' => 'array',
+          'maxItems' => 20,
+          'items' => [
+            'type' => 'string',
+            'maxLength' => 48,
+          ],
+        ],
+        'source_type' => [
+          'type' => 'string',
+          'maxLength' => 32,
+        ],
+        'source_id' => [
+          'type' => 'string',
+          'maxLength' => 64,
+        ],
+        'change_reason' => [
+          'type' => 'string',
+          'maxLength' => 500,
+        ],
+      ], ['idempotency_key', 'title', 'content_markdown', 'kind']),
+      self::tool('revise_memory', 'Revise a published memory entry. Requires memory:write. Creates a new immutable revision that stays published. Does not archive.', [
+        'memory_id' => $uuid + ['description' => 'Memory UUID returned by publish_memory.'],
         'idempotency_key' => $key,
         'version' => [
           'type' => 'integer',
           'minimum' => 1,
-          'description' => 'Draft version. Sent as If-Match and in the body.',
+          'description' => 'Entry version. Sent as If-Match and in the body.',
         ],
         'title' => [
           'type' => 'string',

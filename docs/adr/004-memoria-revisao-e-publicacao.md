@@ -1,8 +1,15 @@
 # ADR 004: Revisão otimista e política de publicação da memória
 
-**Status:** Aceito  
+**Status:** Supersedido em parte (publicação direta do agente, 2026-12-04)  
 **Data:** 2026-11-05  
 **Contexto:** F2-US-29/T02 — Políticas de memória (Fase 2)
+
+> Atualização 2026-12-04: o estado `draft` e a publicação humana obrigatória
+> saíram do piloto. `POST /memory` e MCP `publish_memory` (alias
+> `create_memory_draft`) criam entry já `published`. Estados vivos:
+> `published` | `archived`. Rodar `drush updb` (`ab_memory_update_11003`).
+> Revisões imutáveis, autoria, If-Match, isolamento por workspace e escopos
+> `memory:read`/`memory:write` permanecem.
 
 ## Contexto
 
@@ -14,11 +21,10 @@ A arquitetura da Fase 2 exige versionamento otimista, revisões imutáveis, auto
 
 | Status | Significado |
 | --- | --- |
-| `draft` | Rascunho; não entra na busca padrão de agentes nem no consumo pré-execução |
 | `published` | Visível conforme ADR 003; conteúdo da revisão corrente é o publicado |
 | `archived` | Fora da busca padrão; histórico e revisões permanecem consultáveis por UUID a quem já podia ler |
 
-Não há exclusão silenciosa por transição de status. Exclusão definitiva é política do ADR 005.
+O status `draft` foi removido do fluxo vivo (2026-12-04). Não há exclusão silenciosa por transição de status. Exclusão definitiva é política do ADR 005.
 
 ### 2. Revisões imutáveis
 
@@ -42,34 +48,29 @@ Não há exclusão silenciosa por transição de status. Exclusão definitiva é
 
 ### 5. Quem publica
 
-No piloto:
-
 | Ação | Quem |
 | --- | --- |
-| Criar rascunho | Humano com `write`; agente com grant `write` + `memory:write` em entry de **board** |
-| Revisar rascunho (nova revisão, status permanece `draft`) | Mesmo conjunto, na entry visível |
-| Publicar (`draft` → `published`) | Somente humano com `review` |
-| Arquivar (`published` ou `draft` → `archived`) | Somente humano com `review` |
+| Criar (já `published`) | Humano com `write`; agente com grant `write` + `memory:write` em entry de **board** |
+| Revisar (nova revisão, status permanece `published`) | Mesmo conjunto, na entry visível |
+| Arquivar (`published` → `archived`) | Somente humano com `write` |
 | Reabrir arquivada para nova edição | Fora do piloto mínimo; se necessário depois, ADR aditivo |
 
-Agente **não** publica nem arquiva via API nem via MCP. Ferramentas MCP do piloto (F2-US-34): `search_memory`, `get_memory`, `create_memory_draft`, `list_memory_revisions` — sem publish/archive.
-
-Sugestões automáticas a partir de eventos/entregas (F2-M5) geram no máximo candidatos/`draft`; nunca autopublicam.
+Agente publica via API/`publish_memory` e **não** arquiva. Ferramentas MCP: `search_memory`, `get_memory`, `list_memory_revisions`, `publish_memory` (alias `create_memory_draft`), `revise_memory`.
 
 ### 6. Busca e status
 
 - Busca padrão (agente e UI de consumo) retorna apenas `published`, no escopo autorizado (ADR 003).
-- `archived` e `draft` não aparecem na busca padrão.
-- Leitura por UUID de rascunho/arquivada segue a matriz do ADR 003 (humano com papel adequado; agente não lê rascunho).
+- `archived` não aparece na busca padrão.
+- Leitura por UUID de arquivada segue a matriz do ADR 003.
 
 ### 7. Eventos
 
 Na mesma transação da mutação, tipos mínimos:
 
-- `memory.created` — rascunho criado;
-- `memory.revised` — nova revisão em draft ou substituição da revisão corrente antes de publicar;
-- `memory.published` — transição para publicado;
+- `memory.created` — entry criada já publicada;
+- `memory.revised` — nova revisão em entry publicada;
 - `memory.archived` — arquivamento.
+- (`memory.published` permanece no histórico de sites antigos; o fluxo vivo não emite mais.)
 
 Payload: ids e metadados mínimos; **proibido** incluir o corpo Markdown ou qualquer chave listada como sensível no `EventDraft` (`token`, `secret`, `password`, `authorization`, `lease_token`).
 

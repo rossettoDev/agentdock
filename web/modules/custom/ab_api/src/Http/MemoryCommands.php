@@ -153,7 +153,7 @@ final class MemoryCommands {
   }
 
   /**
-   * Creates a draft.
+   * Creates a published memory entry.
    */
   public function create(Request $request, string $workspaceUuid): StoredResponse {
     $this->caller->assertCsrf($request);
@@ -175,7 +175,7 @@ final class MemoryCommands {
   }
 
   /**
-   * Appends a draft revision.
+   * Appends a revision on a published entry.
    */
   public function revise(Request $request, string $workspaceUuid, string $memoryUuid): StoredResponse {
     $this->caller->assertCsrf($request);
@@ -198,34 +198,12 @@ final class MemoryCommands {
   }
 
   /**
-   * Publishes a draft. Humans with review only.
-   */
-  public function publish(Request $request, string $workspaceUuid, string $memoryUuid): StoredResponse {
-    $this->caller->assertCsrf($request);
-    $actor = $this->caller->actor($request, $workspaceUuid);
-    $this->assertHumanReview($actor);
-    $expected = $this->version($request);
-    $this->assertStatusBody($request);
-    return $this->idempotency->execute(
-      $actor,
-      'memory.publish',
-      $memoryUuid,
-      IdempotencyKey::fromHeader($request->headers->get('Idempotency-Key')),
-      $request->getContent(),
-      function () use ($actor, $memoryUuid, $expected): StoredResponse {
-        $published = $this->run(fn (): MemoryRecord => $this->memory->publish($actor, $memoryUuid, $expected));
-        return new StoredResponse(200, $this->encode($this->documents->memory($published)));
-      },
-    );
-  }
-
-  /**
-   * Archives a draft or published entry. Humans with review only.
+   * Archives a published entry. Humans with write only.
    */
   public function archive(Request $request, string $workspaceUuid, string $memoryUuid): StoredResponse {
     $this->caller->assertCsrf($request);
     $actor = $this->caller->actor($request, $workspaceUuid);
-    $this->assertHumanReview($actor);
+    $this->assertHumanWrite($actor);
     $expected = $this->version($request);
     $this->assertStatusBody($request);
     return $this->idempotency->execute(
@@ -250,7 +228,7 @@ final class MemoryCommands {
   private function searchFilters(Request $request): array {
     $filters = [];
     $status = $request->query->get('status', 'published');
-    if (!is_string($status) || !in_array($status, ['draft', 'published', 'archived'], TRUE)) {
+    if (!is_string($status) || !in_array($status, ['published', 'archived'], TRUE)) {
       throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
     }
     $filters['status'] = $status;
@@ -415,13 +393,13 @@ final class MemoryCommands {
   }
 
   /**
-   * Publish and archive stay human review.
+   * Archive stays human write (agents create/revise but never archive).
    */
-  private function assertHumanReview(ActorContext $actor): void {
+  private function assertHumanWrite(ActorContext $actor): void {
     if ($actor->actorType === ActorContext::TYPE_AGENT) {
       throw new ScopedOperationDeniedException();
     }
-    if (!$actor->allows(WorkspacePermission::REVIEW)) {
+    if (!$actor->allows(WorkspacePermission::WRITE)) {
       throw new ScopedOperationDeniedException();
     }
   }

@@ -35,7 +35,7 @@ class ApiMemoryTest extends BrowserTestBase {
   protected static $modules = ['ab_api'];
 
   /**
-   * Search, get, draft, revise, publish and archive follow the contract.
+   * Search, get, create, revise and archive follow the contract.
    */
   public function testMemoryApiScopeIdempotencyAndVersions(): void {
     $owner = $this->drupalCreateUser();
@@ -60,32 +60,24 @@ class ApiMemoryTest extends BrowserTestBase {
 
     $human = $this->container->get(HumanActorContextFactory::class)->create($workspace);
     $memory = $this->container->get(MemoryService::class);
-    $draft = $memory->createDraft($human, [
-      'title' => 'Rascunho humano',
-      'content_markdown' => 'Ainda privado.',
-      'kind' => 'fact',
-      'board_id' => (string) $visible->uuid(),
-    ]);
-    $publishedSeed = $memory->createDraft($human, [
+    $published = $memory->createDraft($human, [
       'title' => 'Publicada no grant',
       'content_markdown' => 'Visível ao agente.',
       'kind' => 'decision',
       'board_id' => (string) $visible->uuid(),
     ]);
-    $published = $memory->publish($human, $publishedSeed->uuid, $publishedSeed->version);
-    $hiddenDraft = $memory->createDraft($human, [
+    $this->assertSame('published', $published->status);
+    $hiddenPublished = $memory->createDraft($human, [
       'title' => 'Segredo do outro quadro',
       'content_markdown' => 'Sem grant.',
       'kind' => 'lesson',
       'board_id' => (string) $hidden->uuid(),
     ]);
-    $hiddenPublished = $memory->publish($human, $hiddenDraft->uuid, $hiddenDraft->version);
-    $workspaceOnly = $memory->createDraft($human, [
+    $workspacePublished = $memory->createDraft($human, [
       'title' => 'Só workspace',
       'content_markdown' => 'Humano apenas.',
       'kind' => 'summary',
     ]);
-    $workspacePublished = $memory->publish($human, $workspaceOnly->uuid, $workspaceOnly->version);
 
     $prefix = '/api/agent-board/v1';
     $ws = (string) $workspace->uuid();
@@ -103,7 +95,6 @@ class ApiMemoryTest extends BrowserTestBase {
     $this->assertSame(200, $search['status']);
     $ids = array_column($search['body']['data'], 'memory_id');
     $this->assertContains($published->uuid, $ids);
-    $this->assertNotContains($draft->uuid, $ids);
     $this->assertNotContains($hiddenPublished->uuid, $ids);
     $this->assertNotContains($workspacePublished->uuid, $ids);
     $this->assertStringNotContainsString('Segredo do outro quadro', (string) json_encode($search['body']));
@@ -111,10 +102,7 @@ class ApiMemoryTest extends BrowserTestBase {
     $got = $this->json('GET', $prefix . '/workspaces/' . $ws . '/memory/' . $published->uuid, $read);
     $this->assertSame(200, $got['status']);
     $this->assertSame($published->uuid, $got['body']['data']['id']);
-    $this->assertSame('"2"', $got['etag']);
-
-    $draftGet = $this->call('GET', $prefix . '/workspaces/' . $ws . '/memory/' . $draft->uuid, $read);
-    $this->assertProblem($draftGet, 404, 'not_found');
+    $this->assertSame('"1"', $got['etag']);
 
     $hiddenGet = $this->call('GET', $prefix . '/workspaces/' . $ws . '/memory/' . $hiddenPublished->uuid, $read);
     $this->assertProblem($hiddenGet, 404, 'not_found');
@@ -130,8 +118,8 @@ class ApiMemoryTest extends BrowserTestBase {
       'board_id' => (string) $visible->uuid(),
     ], JSON_THROW_ON_ERROR));
     $this->assertSame(201, $created['status']);
-    $this->assertSame('draft', $created['body']['data']['status']);
-    $agentDraftId = $created['body']['data']['id'];
+    $this->assertSame('published', $created['body']['data']['status']);
+    $agentMemoryId = $created['body']['data']['id'];
     $this->assertSame('"1"', $created['etag']);
 
     $replay = $this->json('POST', $prefix . '/workspaces/' . $ws . '/memory', $write + [
@@ -144,8 +132,12 @@ class ApiMemoryTest extends BrowserTestBase {
       'board_id' => (string) $visible->uuid(),
     ], JSON_THROW_ON_ERROR));
     $this->assertSame(201, $replay['status']);
-    $this->assertSame($agentDraftId, $replay['body']['data']['id']);
+    $this->assertSame($agentMemoryId, $replay['body']['data']['id']);
     $this->assertSame(1, $this->entryCount());
+
+    $agentGot = $this->json('GET', $prefix . '/workspaces/' . $ws . '/memory/' . $agentMemoryId, $read);
+    $this->assertSame(200, $agentGot['status']);
+    $this->assertSame($agentMemoryId, $agentGot['body']['data']['id']);
 
     $forged = $this->call('POST', $prefix . '/workspaces/' . $ws . '/memory', $write + [
       'CONTENT_TYPE' => 'application/json',
@@ -171,13 +163,13 @@ class ApiMemoryTest extends BrowserTestBase {
     $this->assertProblem($secret, 422, 'invalid');
     $this->assertStringNotContainsString('hunter2', (string) $secret->getContent());
 
-    $noMatch = $this->call('PATCH', $prefix . '/workspaces/' . $ws . '/memory/' . $agentDraftId, $write + [
+    $noMatch = $this->call('PATCH', $prefix . '/workspaces/' . $ws . '/memory/' . $agentMemoryId, $write + [
       'CONTENT_TYPE' => 'application/json',
       'HTTP_IDEMPOTENCY_KEY' => '44444444-4444-4444-8444-444444444401',
     ], '{"content_markdown":"Novo","version":1}');
     $this->assertProblem($noMatch, 428, 'precondition_required');
 
-    $revised = $this->json('PATCH', $prefix . '/workspaces/' . $ws . '/memory/' . $agentDraftId, $write + [
+    $revised = $this->json('PATCH', $prefix . '/workspaces/' . $ws . '/memory/' . $agentMemoryId, $write + [
       'CONTENT_TYPE' => 'application/json',
       'HTTP_IF_MATCH' => '"1"',
       'HTTP_IDEMPOTENCY_KEY' => '55555555-5555-4555-8555-555555555501',
@@ -191,42 +183,26 @@ class ApiMemoryTest extends BrowserTestBase {
     $this->assertSame(2, $revised['body']['data']['revision']['version']);
     $this->assertSame('"2"', $revised['etag']);
 
-    $stale = $this->call('PATCH', $prefix . '/workspaces/' . $ws . '/memory/' . $agentDraftId, $write + [
+    $stale = $this->call('PATCH', $prefix . '/workspaces/' . $ws . '/memory/' . $agentMemoryId, $write + [
       'CONTENT_TYPE' => 'application/json',
       'HTTP_IF_MATCH' => '"1"',
       'HTTP_IDEMPOTENCY_KEY' => '66666666-6666-4666-8666-666666666601',
     ], '{"content_markdown":"Velho","version":1}');
     $this->assertProblem($stale, 412, 'stale_version');
 
-    $publishDenied = $this->call('POST', $prefix . '/workspaces/' . $ws . '/memory/' . $agentDraftId . '/publish', $write + [
-      'CONTENT_TYPE' => 'application/json',
-      'HTTP_IF_MATCH' => '"2"',
-      'HTTP_IDEMPOTENCY_KEY' => '77777777-7777-4777-8777-777777777701',
-    ], '{"version":2}');
-    $this->assertProblem($publishDenied, 403, 'forbidden');
-
     $this->drupalLogin($owner);
     $csrf = trim((string) $this->call('GET', '/session/token')->getContent());
-    $humanHeaders = [
-      'CONTENT_TYPE' => 'application/json',
-      'HTTP_X_CSRF_TOKEN' => $csrf,
-      'HTTP_IF_MATCH' => '"2"',
-      'HTTP_IDEMPOTENCY_KEY' => '88888888-8888-4888-8888-888888888801',
-    ];
-    $publishedAgent = $this->json('POST', $prefix . '/workspaces/' . $ws . '/memory/' . $agentDraftId . '/publish', $humanHeaders, '{"version":2}');
-    $this->assertSame(200, $publishedAgent['status']);
-    $this->assertSame('published', $publishedAgent['body']['data']['status']);
 
-    $revisions = $this->json('GET', $prefix . '/workspaces/' . $ws . '/memory/' . $agentDraftId . '/revisions', $read);
+    $revisions = $this->json('GET', $prefix . '/workspaces/' . $ws . '/memory/' . $agentMemoryId . '/revisions', $read);
     $this->assertSame(200, $revisions['status']);
     $this->assertGreaterThanOrEqual(2, count($revisions['body']['data']));
 
-    $archived = $this->json('POST', $prefix . '/workspaces/' . $ws . '/memory/' . $agentDraftId . '/archive', [
+    $archived = $this->json('POST', $prefix . '/workspaces/' . $ws . '/memory/' . $agentMemoryId . '/archive', [
       'CONTENT_TYPE' => 'application/json',
       'HTTP_X_CSRF_TOKEN' => $csrf,
-      'HTTP_IF_MATCH' => '"3"',
+      'HTTP_IF_MATCH' => '"2"',
       'HTTP_IDEMPOTENCY_KEY' => '99999999-9999-4999-8999-999999999901',
-    ], '{"version":3}');
+    ], '{"version":2}');
     $this->assertSame(200, $archived['status']);
     $this->assertSame('archived', $archived['body']['data']['status']);
 

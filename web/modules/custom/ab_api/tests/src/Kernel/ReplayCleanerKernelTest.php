@@ -23,11 +23,14 @@ class ReplayCleanerKernelTest extends KernelTestBase {
     'system',
     'user',
     'options',
+    'text',
+    'filter',
     'ab_core',
     'ab_event',
     'ab_board',
     'ab_agent',
     'ab_communication',
+    'ab_memory',
     'ab_api',
   ];
 

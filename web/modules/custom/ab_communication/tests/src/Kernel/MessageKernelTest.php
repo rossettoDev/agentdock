@@ -376,7 +376,7 @@ class MessageKernelTest extends KernelTestBase {
       [
         [
           'type' => ActorContext::TYPE_AGENT,
-          'id' => (string) $agent->id(),
+          'id' => (string) $agent->uuid(),
         ],
       ]
     );
@@ -398,7 +398,7 @@ class MessageKernelTest extends KernelTestBase {
       ->fetchAssoc();
     $this->assertIsArray($mention);
     $this->assertSame(ActorContext::TYPE_AGENT, $mention['recipient_type']);
-    $this->assertSame((string) $agent->id(), $mention['recipient_id']);
+    $this->assertSame((string) $agent->uuid(), $mention['recipient_id']);
   }
 
   /**

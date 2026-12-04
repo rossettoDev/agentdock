@@ -22,7 +22,7 @@ use Drupal\Core\Http\Exception\CacheableAccessDeniedHttpException;
 use Drupal\Core\Http\Exception\CacheableNotFoundHttpException;
 
 /**
- * Creates a draft memory entry in the selected workspace.
+ * Creates a published memory entry in the selected workspace.
  *
  * Authorship comes from the session ActorContext. author_id stays out.
  */
@@ -68,7 +68,7 @@ final class MemoryDraftCreateForm extends FormBase {
     $form['actions'] = ['#type' => 'actions'];
     $form['actions']['submit'] = [
       '#type' => 'submit',
-      '#value' => $this->t('Criar rascunho'),
+      '#value' => $this->t('Publicar memória'),
       '#attributes' => ['class' => ['ab-button']],
     ];
     return $form;
@@ -105,12 +105,12 @@ final class MemoryDraftCreateForm extends FormBase {
       ]));
       return;
     }
-    $this->messenger()->addStatus($this->t('Rascunho criado.'));
+    $this->messenger()->addStatus($this->t('Memória publicada.'));
     $form_state->setRedirect('ab_ui.memory_view', ['uuid' => $created->uuid]);
   }
 
   /**
-   * Shared draft fields for create and edit.
+   * Shared fields for create and edit.
    *
    * @param array<string, mixed> $form
    *   Form array.

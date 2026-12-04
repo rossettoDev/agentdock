@@ -84,30 +84,26 @@ class MemorySearchKernelTest extends KernelTestBase {
       'kind' => 'decision',
       'board_id' => (string) $board->uuid(),
     ]);
-    $this->memory()->publish($human, $noise->uuid, $noise->version);
     $weak = $this->memory()->createDraft($human, [
       'title' => 'Nota de presença',
       'content_markdown' => 'O agente envia um sinal curto.',
       'kind' => 'lesson',
       'board_id' => (string) $board->uuid(),
     ]);
-    $this->memory()->publish($human, $weak->uuid, $weak->version);
     $hit = $this->memory()->createDraft($human, [
       'title' => 'Renovação de lease',
       'content_markdown' => 'Renovar a lease a cada trinta segundos com heartbeat contínuo.',
       'kind' => 'lesson',
       'board_id' => (string) $board->uuid(),
     ]);
-    $published = $this->memory()->publish($human, $hit->uuid, $hit->version);
-
     $found = $this->memory()->listVisible($human, ['q' => 'lease heartbeat'], 10);
     $this->assertNotEmpty($found);
-    $this->assertSame($published->uuid, $found[0]->uuid);
+    $this->assertSame($hit->uuid, $found[0]->uuid);
     $ids = array_map(static fn ($row) => $row->uuid, $found);
     $this->assertNotContains($noise->uuid, $ids);
     $this->assertNotNull($found[0]->searchExcerpt);
     $this->assertLessThanOrEqual(MemorySearchIndex::EXCERPT_MAX, strlen((string) $found[0]->searchExcerpt));
-    $this->assertSame($published->revisionVersion, $found[0]->revisionVersion);
+    $this->assertSame($hit->revisionVersion, $found[0]->revisionVersion);
     $this->assertSame('manual', $found[0]->sourceType);
   }
 
@@ -123,11 +119,11 @@ class MemorySearchKernelTest extends KernelTestBase {
       'kind' => 'procedure',
       'board_id' => (string) $board->uuid(),
     ]);
-    $published = $this->memory()->publish($human, $draft->uuid, $draft->version);
+    $this->assertSame('published', $draft->status);
     $this->assertSame(1, $this->index()->count((int) $workspace->id()));
     $this->assertCount(1, $this->memory()->listVisible($human, ['q' => 'deploy']));
 
-    $archived = $this->memory()->archive($human, $published->uuid, $published->version);
+    $archived = $this->memory()->archive($human, $draft->uuid, $draft->version);
     $this->assertSame('archived', $archived->status);
     $this->assertSame([], $this->memory()->listVisible($human, ['q' => 'deploy']));
     $explicit = $this->memory()->listVisible($human, [
@@ -159,15 +155,12 @@ class MemorySearchKernelTest extends KernelTestBase {
       'kind' => 'fact',
       'board_id' => (string) $hidden->uuid(),
     ]);
-    $this->memory()->publish($human, $a->uuid, $a->version);
     $b = $this->memory()->createDraft($human, [
       'title' => 'Lição do quadro visível',
       'content_markdown' => 'Texto do quadro visível para o agente.',
       'kind' => 'lesson',
       'board_id' => (string) $visible->uuid(),
     ]);
-    $published = $this->memory()->publish($human, $b->uuid, $b->version);
-
     $agent = $this->container->get(AgentManager::class)->create($workspace, 'Buscador', '', '', TRUE, 1);
     $this->container->get(AgentGrantManager::class)->grant($agent, $visible, ['read', 'write']);
     $token = $this->container->get(AgentTokenManager::class)->issue($agent, [
@@ -183,7 +176,7 @@ class MemorySearchKernelTest extends KernelTestBase {
 
     $found = $this->memory()->listVisible($actor, ['q' => 'quadro']);
     $ids = array_map(static fn ($row) => $row->uuid, $found);
-    $this->assertContains($published->uuid, $ids);
+    $this->assertContains($b->uuid, $ids);
     $this->assertNotContains($a->uuid, $ids);
 
     $this->setCurrentUser($owner);
@@ -192,7 +185,7 @@ class MemorySearchKernelTest extends KernelTestBase {
 
     $entry = $this->database()->select('ab_memory_entry', 'e')
       ->fields('e')
-      ->condition('e.uuid', $published->uuid)
+      ->condition('e.uuid', $b->uuid)
       ->execute()
       ->fetchAssoc();
     $revision = $this->database()->select('ab_memory_revision', 'r')

@@ -23,7 +23,7 @@ use Drupal\Core\Http\Exception\CacheableAccessDeniedHttpException;
 use Drupal\Core\Http\Exception\CacheableNotFoundHttpException;
 
 /**
- * Revises a draft memory entry with a simple previous-revision diff.
+ * Revises a published memory entry with a simple previous-revision diff.
  */
 final class MemoryDraftEditForm extends FormBase {
 
@@ -58,7 +58,7 @@ final class MemoryDraftEditForm extends FormBase {
     }
     $this->assertWriter($workspace);
     $form['#cache']['tags'][] = 'ab_workspace_memory:' . $workspace->id();
-    $record = $this->loadDraft($workspace, $uuid);
+    $record = $this->loadPublished($workspace, $uuid);
     $form['memory_uuid'] = [
       '#type' => 'hidden',
       '#value' => $record->uuid,
@@ -187,9 +187,9 @@ final class MemoryDraftEditForm extends FormBase {
   }
 
   /**
-   * Loads a draft the caller may revise.
+   * Loads a published entry the caller may revise.
    */
-  private function loadDraft(Workspace $workspace, string $uuid): MemoryRecord {
+  private function loadPublished(Workspace $workspace, string $uuid): MemoryRecord {
     try {
       $record = $this->memory->get($this->actors->create($workspace), $uuid);
     }
@@ -209,7 +209,7 @@ final class MemoryDraftEditForm extends FormBase {
         ],
       ]));
     }
-    if ($record->status !== 'draft') {
+    if ($record->status !== 'published') {
       throw new CacheableAccessDeniedHttpException(CacheableMetadata::createFromRenderArray([
         '#cache' => [
           'contexts' => ['user', 'ab_memberships', 'ab_workspace'],

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: AgentDock API
-  version: 1.1.1
+  version: 1.2.0
   license:
     name: GPL-2.0-or-later
     url: https://www.gnu.org/licenses/gpl-2.0.html
@@ -1064,15 +1064,16 @@ paths:
         '429':
           $ref: '#/components/responses/TooMany'
     post:
-      operationId: createMemoryDraft
+      operationId: createMemory
       tags: [memory]
-      summary: Create a memory draft.
+      summary: Create a published memory entry.
       description: >
-        Creates status draft. Rejects author_id, agent_id, workspace_id and
-        status in the body. Agents must supply board_id for a board they can
-        write with memory:write. Humans may omit board_id for workspace
-        visibility. Obvious secret patterns return 422. Does not claim a
-        task or touch a lease.
+        Creates status published immediately. No human approval step.
+        Rejects author_id, agent_id, workspace_id and status in the body.
+        Agents must supply board_id for a board they can write with
+        memory:write. Humans may omit board_id for workspace visibility.
+        Obvious secret patterns return 422. Does not claim a task or touch
+        a lease.
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1084,7 +1085,7 @@ paths:
               $ref: '#/components/schemas/MemoryCreate'
       responses:
         '201':
-          description: The created draft.
+          description: The created published entry.
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -1118,8 +1119,8 @@ paths:
       summary: Read one memory entry and its current revision.
       description: >
         Agents need memory:read and a board grant when the entry has a
-        board. Workspace-only entries are human-scoped. Agents cannot read
-        drafts.
+        board. Workspace-only entries are human-scoped. Agents read
+        published and archived board entries.
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/MemoryId'
@@ -1146,11 +1147,11 @@ paths:
     patch:
       operationId: reviseMemory
       tags: [memory]
-      summary: Create a new draft revision.
+      summary: Create a new revision of a published entry.
       description: >
-        Appends an immutable revision. Requires If-Match. Rejects
-        author_id, agent_id, workspace_id, board_id and status. Status
-        changes use publish or archive.
+        Appends an immutable revision while status stays published.
+        Requires If-Match. Rejects author_id, agent_id, workspace_id,
+        board_id and status. Archiving uses POST .../archive.
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/MemoryId'
@@ -1193,63 +1194,15 @@ paths:
         '429':
           $ref: '#/components/responses/TooMany'
 
-  /workspaces/{workspace_id}/memory/{memory_id}/publish:
-    post:
-      operationId: publishMemory
-      tags: [memory]
-      summary: Publish a draft memory entry.
-      description: >
-        Human-only. Requires review permission. Agents receive 403 on a
-        visible entry or 404 when outside scope. Does not change lease or
-        task state.
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/MemoryId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/IfMatch'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MemoryStatusChange'
-      responses:
-        '200':
-          description: The published entry.
-          headers:
-            ETag:
-              $ref: '#/components/headers/ETag'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MemoryEnvelope'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '412':
-          $ref: '#/components/responses/PreconditionFailed'
-        '422':
-          $ref: '#/components/responses/Invalid'
-        '428':
-          $ref: '#/components/responses/PreconditionRequired'
-        '429':
-          $ref: '#/components/responses/TooMany'
-
   /workspaces/{workspace_id}/memory/{memory_id}/archive:
     post:
       operationId: archiveMemory
       tags: [memory]
       summary: Archive a memory entry.
       description: >
-        Human-only. Removes the entry from default search. Revisions remain
-        readable by authorized humans. Hard delete is outside this contract.
+        Human-only (write). Removes the entry from default search. Revisions
+        remain readable by authorized callers. Hard delete is outside this
+        contract. Agents receive 403 on a visible entry or 404 outside scope.
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/MemoryId'
@@ -1496,8 +1449,8 @@ components:
       in: query
       required: false
       description: >
-        Defaults to published for search. Agents may only use published.
-        Humans with review may request draft or archived.
+        Defaults to published for search. Agents and humans may filter by
+        published or archived.
       schema:
         $ref: '#/components/schemas/MemoryStatus'
     IdempotencyKey:
@@ -2255,7 +2208,7 @@ components:
       enum: [decision, fact, procedure, lesson, summary]
     MemoryStatus:
       type: string
-      enum: [draft, published, archived]
+      enum: [published, archived]
     MemorySourceType:
       type: string
       enum: [manual, task, execution, message]

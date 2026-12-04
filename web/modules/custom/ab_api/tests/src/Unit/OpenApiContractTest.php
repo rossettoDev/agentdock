@@ -37,7 +37,7 @@ class OpenApiContractTest extends UnitTestCase {
    */
   public function testExecutionReadOmitsTheLeaseSecret(): void {
     $this->assertSame('3.0.3', $this->document['openapi']);
-    $this->assertSame('1.1.1', $this->document['info']['version']);
+    $this->assertSame('1.2.0', $this->document['info']['version']);
     $paths = $this->document['paths'];
     $this->assertIsArray($paths);
     $path = '/workspaces/{workspace_id}/executions/{execution_id}';
@@ -91,7 +91,7 @@ class OpenApiContractTest extends UnitTestCase {
     $this->assertArrayHasKey('/workspaces/{workspace_id}/memory/{memory_id}', $paths);
     $this->assertArrayHasKey('get', $paths['/workspaces/{workspace_id}/memory/{memory_id}']);
     $this->assertArrayHasKey('patch', $paths['/workspaces/{workspace_id}/memory/{memory_id}']);
-    $this->assertArrayHasKey('/workspaces/{workspace_id}/memory/{memory_id}/publish', $paths);
+    $this->assertArrayNotHasKey('/workspaces/{workspace_id}/memory/{memory_id}/publish', $paths);
     $this->assertArrayHasKey('/workspaces/{workspace_id}/memory/{memory_id}/archive', $paths);
     $this->assertArrayHasKey('/workspaces/{workspace_id}/memory/{memory_id}/revisions', $paths);
     $this->assertArrayNotHasKey('/workspaces/{workspace_id}/memory/export', $paths);

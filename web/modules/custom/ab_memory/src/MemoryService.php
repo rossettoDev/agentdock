@@ -64,7 +64,10 @@ class MemoryService {
   ) {}
 
   /**
-   * Creates a draft memory entry and its first revision.
+   * Creates a published memory entry and its first revision.
+   *
+   * The entry is immediately visible to agents with memory:read on the board.
+   * Authorship comes from ActorContext. author_id and agent_id are refused.
    *
    * @param \Drupal\ab_core\Authorization\ActorContext $actor
    *   Authenticated actor.
@@ -102,7 +105,7 @@ class MemoryService {
           'task_id' => $task instanceof Task ? (int) $task->id() : NULL,
           'title' => $title,
           'kind' => $kind,
-          'status' => 'draft',
+          'status' => 'published',
           'current_revision_id' => NULL,
           'tags' => $this->encodeTags($tags),
           'version' => 1,
@@ -127,7 +130,7 @@ class MemoryService {
       $this->storeSource($entryId, $revisionId, $sourceType, $sourceId, $now);
       $createdPayload = [
         'revision' => 1,
-        'status' => 'draft',
+        'status' => 'published',
         'kind' => $kind,
         'source_type' => $sourceType,
         'source_id' => $sourceId,
@@ -136,10 +139,11 @@ class MemoryService {
         $createdPayload['task_id'] = (string) $task->uuid();
       }
       $this->recordEvent($actor, $workspace, $entryUuid, 'memory.created', $createdPayload, $board);
-      $this->afterRecord();
-      $this->invalidate($workspace);
       $entry = $this->repository->entryByUuid($actor->workspaceId, $entryUuid);
       $revision = $this->repository->currentRevision($entry);
+      $this->searchIndex->sync($entry, $revision);
+      $this->afterRecord();
+      $this->invalidate($workspace);
       return $this->present(
         $entry,
         $revision,
@@ -155,7 +159,7 @@ class MemoryService {
   }
 
   /**
-   * Appends an immutable revision while the entry stays draft.
+   * Appends an immutable revision while the entry stays published.
    *
    * @param \Drupal\ab_core\Authorization\ActorContext $actor
    *   Authenticated actor.
@@ -228,15 +232,16 @@ class MemoryService {
       $this->storeSource((int) $entry['id'], $revisionId, $sourceType, $sourceId, $now);
       $this->recordEvent($actor, $workspace, $memoryUuid, 'memory.revised', [
         'revision' => $revisionVersion,
-        'status' => 'draft',
+        'status' => 'published',
         'kind' => (string) $entry['kind'],
         'source_type' => $sourceType,
         'source_id' => $sourceId,
       ], $board);
-      $this->afterRecord();
-      $this->invalidate($workspace);
       $fresh = $this->repository->entryByUuid($actor->workspaceId, $memoryUuid);
       $revision = $this->repository->currentRevision($fresh);
+      $this->searchIndex->sync($fresh, $revision);
+      $this->afterRecord();
+      $this->invalidate($workspace);
       $taskUuid = $this->taskUuidOf($fresh);
       return $this->present($fresh, $revision, $workspace, $board, $taskUuid);
     }
@@ -247,14 +252,7 @@ class MemoryService {
   }
 
   /**
-   * Publishes a draft. Human review only.
-   */
-  public function publish(ActorContext $actor, string $memoryUuid, int $expectedVersion): MemoryRecord {
-    return $this->changeStatus($actor, $memoryUuid, $expectedVersion, 'published', 'memory.published');
-  }
-
-  /**
-   * Archives a draft or published entry. Human review only.
+   * Archives a published entry. Humans with write only.
    */
   public function archive(ActorContext $actor, string $memoryUuid, int $expectedVersion): MemoryRecord {
     return $this->changeStatus($actor, $memoryUuid, $expectedVersion, 'archived', 'memory.archived');
@@ -356,7 +354,7 @@ class MemoryService {
     }
     return (int) $this->database->select('ab_memory_entry', 'e')
       ->condition('e.workspace', (int) $workspace->id())
-      ->condition('e.status', $this->humanListStatuses($actor), 'IN')
+      ->condition('e.status', $this->humanListStatuses(), 'IN')
       ->countQuery()
       ->execute()
       ->fetchField();
@@ -429,9 +427,9 @@ class MemoryService {
     if (!$actor->allows(WorkspacePermission::READ)) {
       throw new ScopedOperationDeniedException();
     }
-    $statuses = $query !== NULL ? ['published'] : $this->humanListStatuses($actor);
+    $statuses = $query !== NULL ? ['published'] : $this->humanListStatuses();
     if ($statusFilter !== '') {
-      $allowed = $this->humanListStatuses($actor);
+      $allowed = $this->humanListStatuses();
       if (!in_array($statusFilter, $allowed, TRUE)) {
         return [];
       }
@@ -461,7 +459,7 @@ class MemoryService {
         $records[] = $this->loadRecord($actor, (string) $uuid);
       }
       catch (ScopedOperationDeniedException | ScopedResourceNotFoundException) {
-        // Own-draft / review rules may hide a row the broad status query found.
+        // Access may have changed between list and load.
       }
     }
     return $records;
@@ -578,12 +576,8 @@ class MemoryService {
    * @return string[]
    *   Allowed status values.
    */
-  private function humanListStatuses(ActorContext $actor): array {
-    $statuses = ['published', 'archived'];
-    if ($actor->allows(WorkspacePermission::REVIEW) || $actor->allows(WorkspacePermission::WRITE)) {
-      $statuses[] = 'draft';
-    }
-    return $statuses;
+  private function humanListStatuses(): array {
+    return ['published', 'archived'];
   }
 
   /**
@@ -660,7 +654,7 @@ class MemoryService {
   protected function afterRecord(): void {}
 
   /**
-   * Publishes or archives under optimistic locking.
+   * Archives under optimistic locking.
    */
   private function changeStatus(
     ActorContext $actor,
@@ -676,12 +670,7 @@ class MemoryService {
     try {
       $entry = $this->repository->lockEntry($actor->workspaceId, $memoryUuid);
       $board = $this->access->boardById(isset($entry['board_id']) ? (int) $entry['board_id'] : NULL);
-      if ($status === 'published') {
-        $this->access->assertCanPublish($actor, $entry, $board);
-      }
-      else {
-        $this->access->assertCanArchive($actor, $entry, $board);
-      }
+      $this->access->assertCanArchive($actor, $entry, $board);
       if ((int) $entry['version'] !== $expectedVersion) {
         throw new MemoryVersionConflictException('The memory version is stale.');
       }
@@ -730,22 +719,7 @@ class MemoryService {
   private function loadRecord(ActorContext $actor, string $memoryUuid): MemoryRecord {
     $entry = $this->repository->entryByUuid($actor->workspaceId, $memoryUuid);
     $board = $this->access->boardById(isset($entry['board_id']) ? (int) $entry['board_id'] : NULL);
-    try {
-      $this->access->assertCanRead($actor, $entry, $board);
-    }
-    catch (ScopedOperationDeniedException $exception) {
-      if ((string) $entry['status'] === 'draft'
-        && $actor->actorType === ActorContext::TYPE_HUMAN
-        && $actor->allows(WorkspacePermission::WRITE)) {
-        $revision = $this->repository->currentRevision($entry);
-        if ($revision['author_type'] !== $actor->actorType || $revision['author_id'] !== $actor->actorId) {
-          throw $exception;
-        }
-      }
-      else {
-        throw $exception;
-      }
-    }
+    $this->access->assertCanRead($actor, $entry, $board);
     $revision = $this->repository->currentRevision($entry);
     return $this->present(
       $entry,
@@ -1144,7 +1118,7 @@ class MemoryService {
   }
 
   /**
-   * Applies the same read policy used by get(), including own-draft humans.
+   * Applies the same read policy used by get().
    *
    * @param \Drupal\ab_core\Authorization\ActorContext $actor
    *   Authenticated actor.
@@ -1154,21 +1128,7 @@ class MemoryService {
    *   Board of the entry when present.
    */
   private function assertReadable(ActorContext $actor, array $entry, ?Board $board): void {
-    try {
-      $this->access->assertCanRead($actor, $entry, $board);
-    }
-    catch (ScopedOperationDeniedException $exception) {
-      if ((string) $entry['status'] === 'draft'
-        && $actor->actorType === ActorContext::TYPE_HUMAN
-        && $actor->allows(WorkspacePermission::WRITE)) {
-        $revision = $this->repository->currentRevision($entry);
-        if ($revision['author_type'] !== $actor->actorType || $revision['author_id'] !== $actor->actorId) {
-          throw $exception;
-        }
-        return;
-      }
-      throw $exception;
-    }
+    $this->access->assertCanRead($actor, $entry, $board);
   }
 
   /**

@@ -66,7 +66,7 @@ final class MemorySchema {
           'not null' => TRUE,
         ],
         'status' => [
-          'description' => 'draft, published or archived.',
+          'description' => 'published or archived.',
           'type' => 'varchar',
           'length' => 16,
           'not null' => TRUE,

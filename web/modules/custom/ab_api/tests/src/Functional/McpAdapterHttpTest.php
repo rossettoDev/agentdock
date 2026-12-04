@@ -104,7 +104,7 @@ class McpAdapterHttpTest extends BrowserTestBase {
     $this->assertStringNotContainsString($issued->token, $opened['stderr']);
     $replies = $this->replies($opened['stdout']);
     $this->assertSame('2024-11-05', $replies[1]['result']['protocolVersion']);
-    $this->assertCount(25, $replies[2]['result']['tools']);
+    $this->assertCount(26, $replies[2]['result']['tools']);
     $this->assertSame(-32602, $replies[3]['error']['code']);
     $this->assertContains($taskId, array_column($replies[4]['result']['structuredContent']['data'], 'id'));
     $claim = $replies[5]['result']['structuredContent']['data'];
@@ -255,8 +255,8 @@ class McpAdapterHttpTest extends BrowserTestBase {
     $bodies = array_column($posted[3]['result']['structuredContent']['data'], 'body');
     $this->assertContains('Primeira mensagem', $bodies);
     $this->assertSame('Tarefa revista pelo agente', $posted[4]['result']['structuredContent']['data']['title']);
-    $draft = $posted[5]['result']['structuredContent']['data'];
-    $this->assertSame('draft', $draft['status']);
+    $memory = $posted[5]['result']['structuredContent']['data'];
+    $this->assertSame('published', $memory['status']);
 
     $revised = $this->talk($issued->token, $workspaceId, [
       $this->request(1, 'initialize', [
@@ -267,9 +267,9 @@ class McpAdapterHttpTest extends BrowserTestBase {
       $this->request(2, 'tools/call', [
         'name' => 'revise_memory',
         'arguments' => [
-          'memory_id' => $draft['id'],
+          'memory_id' => $memory['id'],
           'idempotency_key' => '55555555-5555-4555-8555-555555555555',
-          'version' => $draft['version'],
+          'version' => $memory['version'],
           'content_markdown' => 'Texto revisto.',
         ],
       ]),

@@ -197,7 +197,7 @@ final class MemoryController implements ContainerInjectionInterface {
       '#version' => (string) $record->version,
       '#tags' => $record->tags,
       '#body' => $body !== '' ? ['#markup' => $body] : [],
-      '#edit_url' => ($can_write && $record->status === 'draft')
+      '#edit_url' => ($can_write && $record->status === 'published')
         ? Url::fromRoute('ab_ui.memory_edit', ['uuid' => $record->uuid])->toString()
         : '',
       '#status_form' => $this->formBuilder->getForm(MemoryStatusForm::class, $record->uuid),
@@ -319,7 +319,6 @@ final class MemoryController implements ContainerInjectionInterface {
   private function filterLinks(string $status, string $kind, string $q): array {
     $options = [
       '' => (string) $this->t('Todas'),
-      'draft' => (string) $this->t('Rascunho'),
       'published' => (string) $this->t('Publicada'),
       'archived' => (string) $this->t('Arquivada'),
     ];
@@ -344,7 +343,7 @@ final class MemoryController implements ContainerInjectionInterface {
    */
   private function statusQuery(Request $request): string {
     $value = $request->query->get('status', '');
-    if (!is_string($value) || !in_array($value, ['', 'draft', 'published', 'archived'], TRUE)) {
+    if (!is_string($value) || !in_array($value, ['', 'published', 'archived'], TRUE)) {
       return '';
     }
     return $value;
@@ -378,7 +377,6 @@ final class MemoryController implements ContainerInjectionInterface {
    */
   private function statusLabel(string $status): string {
     return match ($status) {
-      'draft' => (string) $this->t('Rascunho'),
       'published' => (string) $this->t('Publicada'),
       'archived' => (string) $this->t('Arquivada'),
       default => $status,

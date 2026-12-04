@@ -7,18 +7,21 @@ namespace Drupal\ab_api\Http;
 use Drupal\ab_board\Entity\Board;
 use Drupal\ab_board\Entity\Task;
 use Drupal\ab_core\Entity\Workspace;
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
 
 /**
  * Shapes domain records into the public JSON contract.
  *
  * Internal numeric ids stay out of the document. The lease secret is
- * never selected.
+ * never selected. active_execution is only a live running/waiting
+ * execution with a valid lease; last_execution carries history.
  */
 final class TaskDocument {
 
   public function __construct(
     private readonly Connection $database,
+    private readonly TimeInterface $time,
   ) {}
 
   /**
@@ -59,26 +62,23 @@ final class TaskDocument {
    *   The public task.
    */
   public function task(Task $task): array {
-    $owner = (int) $task->get('human_owner')->getString();
-    $agent = (int) $task->get('assigned_agent')->getString();
-    $execution = (int) $task->get('active_execution')->getString();
-    return [
-      'id' => (string) $task->uuid(),
-      'workspace_id' => $this->uuidOf('ab_workspace', (int) $task->get('workspace')->getString()),
-      'board_id' => $this->uuidOf('ab_board', (int) $task->get('board')->getString()),
-      'title' => (string) $task->label(),
-      'description' => (string) $task->get('description')->getString(),
-      'acceptance_criteria' => (string) $task->get('acceptance_criteria')->getString(),
-      'status' => (string) $task->get('status')->getString(),
-      'priority' => (string) $task->get('priority')->getString(),
-      'human_owner' => $owner > 0 ? $this->uuidOf('users', $owner, 'uid') : NULL,
-      'assigned_agent' => $agent > 0 ? $this->uuidOf('ab_agent', $agent) : NULL,
-      'due_at' => $this->time($task->get('due_at')->getString()),
-      'position' => (int) $task->get('position')->getString(),
-      'version' => (int) $task->get('version')->getString(),
-      'active_execution' => $execution > 0 ? $this->uuidOf('ab_execution', $execution) : NULL,
-      'thread_id' => $this->threadUuid((int) $task->id()),
-    ];
+    return $this->shape(
+      (string) $task->uuid(),
+      (int) $task->get('workspace')->getString(),
+      (int) $task->get('board')->getString(),
+      (string) $task->label(),
+      (string) $task->get('description')->getString(),
+      (string) $task->get('acceptance_criteria')->getString(),
+      (string) $task->get('status')->getString(),
+      (string) $task->get('priority')->getString(),
+      (int) $task->get('human_owner')->getString(),
+      (int) $task->get('assigned_agent')->getString(),
+      $task->get('due_at')->getString(),
+      (int) $task->get('position')->getString(),
+      (int) $task->get('version')->getString(),
+      (int) $task->get('active_execution')->getString(),
+      (int) $task->id(),
+    );
   }
 
   /**
@@ -91,26 +91,129 @@ final class TaskDocument {
    *   The public task.
    */
   public function captured(array $row): array {
-    $owner = (int) ($row['human_owner'] ?? 0);
-    $agent = (int) ($row['assigned_agent'] ?? 0);
-    $execution = (int) ($row['active_execution'] ?? 0);
+    return $this->shape(
+      (string) $row['uuid'],
+      (int) $row['workspace'],
+      (int) $row['board'],
+      (string) ($row['title'] ?? ''),
+      (string) ($row['description'] ?? ''),
+      (string) ($row['acceptance_criteria'] ?? ''),
+      (string) ($row['status'] ?? ''),
+      (string) ($row['priority'] ?? ''),
+      (int) ($row['human_owner'] ?? 0),
+      (int) ($row['assigned_agent'] ?? 0),
+      $row['due_at'] ?? NULL,
+      (int) ($row['position'] ?? 0),
+      (int) ($row['version'] ?? 0),
+      (int) ($row['active_execution'] ?? 0),
+      0,
+      is_string($row['uuid'] ?? NULL) ? (string) $row['uuid'] : '',
+    );
+  }
+
+  /**
+   * Formats a UTC timestamp for the contract.
+   */
+  public function time(mixed $value): ?string {
+    if ($value === NULL || $value === '' || $value === FALSE) {
+      return NULL;
+    }
+    $stamp = (int) $value;
+    if ($stamp <= 0) {
+      return NULL;
+    }
+    return gmdate('Y-m-d\TH:i:s\Z', $stamp);
+  }
+
+  /**
+   * Assembles the public task fields with live vs historical execution.
+   *
+   * @return array<string, mixed>
+   *   The public task.
+   */
+  private function shape(
+    string $uuid,
+    int $workspaceId,
+    int $boardId,
+    string $title,
+    string $description,
+    string $acceptance,
+    string $status,
+    string $priority,
+    int $owner,
+    int $agent,
+    mixed $dueAt,
+    int $position,
+    int $version,
+    int $executionId,
+    int $taskId = 0,
+    string $taskUuid = '',
+  ): array {
+    $live = $this->isLiveExecution($executionId);
+    $lastId = $executionId > 0 ? $executionId : $this->latestExecutionId($taskId, $taskUuid !== '' ? $taskUuid : $uuid);
     return [
-      'id' => (string) $row['uuid'],
-      'workspace_id' => $this->uuidOf('ab_workspace', (int) $row['workspace']),
-      'board_id' => $this->uuidOf('ab_board', (int) $row['board']),
-      'title' => (string) ($row['title'] ?? ''),
-      'description' => (string) ($row['description'] ?? ''),
-      'acceptance_criteria' => (string) ($row['acceptance_criteria'] ?? ''),
-      'status' => (string) ($row['status'] ?? ''),
-      'priority' => (string) ($row['priority'] ?? ''),
+      'id' => $uuid,
+      'workspace_id' => $this->uuidOf('ab_workspace', $workspaceId),
+      'board_id' => $this->uuidOf('ab_board', $boardId),
+      'title' => $title,
+      'description' => $description,
+      'acceptance_criteria' => $acceptance,
+      'status' => $status,
+      'priority' => $priority,
       'human_owner' => $owner > 0 ? $this->uuidOf('users', $owner, 'uid') : NULL,
-      'assigned_agent' => $agent > 0 ? $this->uuidOf('ab_agent', $agent) : NULL,
-      'due_at' => $this->time($row['due_at'] ?? NULL),
-      'position' => (int) ($row['position'] ?? 0),
-      'version' => (int) ($row['version'] ?? 0),
-      'active_execution' => $execution > 0 ? $this->uuidOf('ab_execution', $execution) : NULL,
-      'thread_id' => $this->threadUuidFor((string) $row['uuid']),
+      'assigned_agent' => $live && $agent > 0 ? $this->uuidOf('ab_agent', $agent) : NULL,
+      'due_at' => $this->time($dueAt),
+      'position' => $position,
+      'version' => $version,
+      'active_execution' => $live ? $this->uuidOf('ab_execution', $executionId) : NULL,
+      'last_execution' => $lastId > 0 ? $this->uuidOf('ab_execution', $lastId) : NULL,
+      'thread_id' => $taskId > 0 ? $this->threadUuid($taskId) : $this->threadUuidFor($uuid),
     ];
+  }
+
+  /**
+   * Whether the stored pointer is a live execution with a valid lease.
+   */
+  private function isLiveExecution(int $executionId): bool {
+    if ($executionId <= 0) {
+      return FALSE;
+    }
+    $now = $this->time->getRequestTime();
+    $row = $this->database->query(
+      "SELECT e.status, l.expires_at FROM {ab_execution} e LEFT JOIN {ab_execution_lease} l ON l.execution_id = e.id AND l.task_id = e.task WHERE e.id = :id",
+      [':id' => $executionId],
+    )->fetchAssoc();
+    if (!is_array($row)) {
+      return FALSE;
+    }
+    if (!in_array((string) $row['status'], ['running', 'waiting_input'], TRUE)) {
+      return FALSE;
+    }
+    if ($row['expires_at'] === NULL || $row['expires_at'] === '') {
+      return FALSE;
+    }
+    return (int) $row['expires_at'] > $now;
+  }
+
+  /**
+   * Finds the newest execution for a task when the pointer is empty.
+   */
+  private function latestExecutionId(int $taskId, string $taskUuid): int {
+    if ($taskId > 0) {
+      $id = $this->database->query(
+        'SELECT id FROM {ab_execution} WHERE task = :task ORDER BY id DESC',
+        [':task' => $taskId],
+      )->fetchField();
+      return $id === FALSE ? 0 : (int) $id;
+    }
+    if (preg_match('/^[0-9a-f-]{36}$/', $taskUuid) !== 1) {
+      return 0;
+    }
+    $id = $this->database->query(
+      'SELECT e.id FROM {ab_execution} e INNER JOIN {ab_task} t ON t.id = e.task WHERE t.uuid = :task ORDER BY e.id DESC',
+      [':task' => $taskUuid],
+    )->fetchField();
+    return $id === FALSE ? 0 : (int) $id;
   }
 
   /**
@@ -139,20 +242,6 @@ final class TaskDocument {
       [':task' => $taskUuid],
     )->fetchField();
     return is_string($uuid) && $uuid !== '' ? $uuid : NULL;
-  }
-
-  /**
-   * Formats a UTC timestamp for the contract.
-   */
-  public function time(mixed $value): ?string {
-    if ($value === NULL || $value === '' || $value === FALSE) {
-      return NULL;
-    }
-    $stamp = (int) $value;
-    if ($stamp <= 0) {
-      return NULL;
-    }
-    return gmdate('Y-m-d\TH:i:s\Z', $stamp);
   }
 
   /**

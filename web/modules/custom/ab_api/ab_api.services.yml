@@ -43,6 +43,7 @@ services:
   Drupal\ab_api\Http\TaskDocument:
     arguments:
       - '@database'
+      - '@datetime.time'
   Drupal\ab_api\Http\Catalog:
     arguments:
       - '@database'
@@ -52,6 +53,7 @@ services:
       - '@Drupal\ab_board\BoardRepository'
       - '@Drupal\ab_core\UuidLookup'
       - '@Drupal\ab_agent\AgentOperationGate'
+      - '@Drupal\ab_agent\ExecutionMaintenance'
   Drupal\ab_api\Http\TaskMemoryContext:
     arguments:
       - '@Drupal\ab_api\Http\ApiCaller'

@@ -78,6 +78,16 @@ class Agent extends ContentEntityBase {
         'Range' => ['min' => 1],
       ]);
 
+    $fields['lease_ttl_seconds'] = BaseFieldDefinition::create('integer')
+      ->setLabel(new TranslatableMarkup('Lease TTL seconds'))
+      ->setDescription(new TranslatableMarkup('Seconds a claim holds the task before renew. Heartbeats should land sooner.'))
+      ->setRequired(TRUE)
+      ->setDefaultValue(120)
+      ->setSetting('unsigned', TRUE)
+      ->addPropertyConstraints('value', [
+        'Range' => ['min' => 60, 'max' => 900],
+      ]);
+
     $fields['webhook_url'] = BaseFieldDefinition::create('string')
       ->setLabel(new TranslatableMarkup('Webhook URL'))
       ->setDescription(new TranslatableMarkup('HTTPS URL to receive webhook notifications when this agent is mentioned.'))

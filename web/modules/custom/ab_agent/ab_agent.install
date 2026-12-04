@@ -90,3 +90,31 @@ function ab_agent_update_11005(): string {
   
   return 'Installed webhook fields: ' . implode(', ', $installed) . '.';
 }
+
+/**
+ * Adds per-agent lease TTL and clears stale pointers on finished tasks.
+ */
+function ab_agent_update_11006(): string {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $definitions = \Drupal::service('entity_field.manager')
+    ->getFieldStorageDefinitions('ab_agent');
+  $messages = [];
+  if (isset($definitions['lease_ttl_seconds'])) {
+    $manager->installFieldStorageDefinition(
+      'lease_ttl_seconds',
+      'ab_agent',
+      'ab_agent',
+      $definitions['lease_ttl_seconds'],
+    );
+    $messages[] = 'Installed lease_ttl_seconds on ab_agent.';
+  }
+  $cleared = (int) \Drupal::database()->update('ab_task')
+    ->fields([
+      'assigned_agent' => NULL,
+      'active_execution' => NULL,
+    ])
+    ->condition('status', ['done', 'cancelled'], 'IN')
+    ->execute();
+  $messages[] = 'Cleared stale assignment pointers on ' . $cleared . ' finished tasks.';
+  return implode(' ', $messages);
+}

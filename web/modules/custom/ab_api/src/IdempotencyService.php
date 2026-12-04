@@ -104,8 +104,22 @@ class IdempotencyService {
       return $response;
     }
     catch (\Throwable $exception) {
+      // A lease expiry (or similar) may already have written the domain
+      // change. Rolling that back left cards stuck in_progress after a
+      // 409 heartbeat. Commit the side effect and drop the pending key.
+      $committed = $exception instanceof ApiException && $exception->effectCommitted;
       if ($owned && $transaction !== NULL) {
-        $transaction->rollBack();
+        if ($committed) {
+          if ($fresh) {
+            $this->database->delete('ab_idempotency')
+              ->condition('id', $id)
+              ->execute();
+          }
+          unset($transaction);
+        }
+        else {
+          $transaction->rollBack();
+        }
       }
       elseif ($fresh) {
         $this->database->delete('ab_idempotency')

@@ -6,6 +6,7 @@ namespace Drupal\ab_api\Http;
 
 use Drupal\ab_agent\AgentOperationGate;
 use Drupal\ab_agent\AgentTokenScope;
+use Drupal\ab_agent\ExecutionMaintenance;
 use Drupal\ab_api\ApiException;
 use Drupal\ab_api\PageQuery;
 use Drupal\ab_api\ProblemDetails;
@@ -53,6 +54,7 @@ final class Catalog {
     private readonly BoardRepository $boards,
     private readonly UuidLookup $uuids,
     private readonly AgentOperationGate $gate,
+    private readonly ExecutionMaintenance $leases,
   ) {}
 
   /**
@@ -146,6 +148,9 @@ final class Catalog {
    */
   public function task(Request $request, string $workspaceUuid, string $taskUuid): array {
     $task = $this->taskIn($request, $workspaceUuid, $taskUuid);
+    if ($this->leases->recoverTaskIfExpired((int) $task->id())) {
+      $task = $this->taskIn($request, $workspaceUuid, $taskUuid);
+    }
     return $this->documents->task($task);
   }
 
@@ -167,6 +172,16 @@ final class Catalog {
       throw new ScopedResourceNotFoundException('Execution was not found.');
     }
     $this->visible($actor, $board, AgentTokenScope::TASKS_READ);
+    $taskId = $this->database->query(
+      'SELECT task FROM {ab_execution} WHERE uuid = :uuid',
+      [':uuid' => $executionUuid],
+    )->fetchField();
+    if ($taskId !== FALSE && $this->leases->recoverTaskIfExpired((int) $taskId)) {
+      $row = $this->executionRow((int) $workspace->id(), $executionUuid);
+      if ($row === NULL) {
+        throw new ScopedResourceNotFoundException('Execution was not found.');
+      }
+    }
     return [
       'id' => (string) $row['id'],
       'task_id' => (string) $row['task_id'],

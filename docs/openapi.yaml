@@ -1782,6 +1782,12 @@ components:
           type: string
           format: uuid
           nullable: true
+          description: Live execution only (running/waiting_input with a valid lease). Null on in_review/done.
+        last_execution:
+          type: string
+          format: uuid
+          nullable: true
+          description: Most recent execution for history, including submitted or interrupted ones.
         thread_id:
           type: string
           format: uuid
@@ -1918,7 +1924,7 @@ components:
           $ref: '#/components/schemas/Execution'
     ClaimResult:
       type: object
-      required: [execution_id, task_id, lease_token, lease_expires_at, task_version]
+      required: [execution_id, task_id, lease_token, lease_expires_at, lease_ttl_seconds, heartbeat_interval_seconds, task_version]
       properties:
         execution_id:
           type: string
@@ -1932,6 +1938,12 @@ components:
         lease_expires_at:
           type: string
           format: date-time
+        lease_ttl_seconds:
+          type: integer
+          description: Seconds added on claim and each renew (now + TTL).
+        heartbeat_interval_seconds:
+          type: integer
+          description: Suggested seconds between renew_lease calls.
         task_version:
           type: integer
     ClaimEnvelope:
@@ -1946,11 +1958,15 @@ components:
       properties:
         data:
           type: object
-          required: [lease_expires_at]
+          required: [lease_expires_at, lease_ttl_seconds, heartbeat_interval_seconds]
           properties:
             lease_expires_at:
               type: string
               format: date-time
+            lease_ttl_seconds:
+              type: integer
+            heartbeat_interval_seconds:
+              type: integer
     Progress:
       type: object
       additionalProperties: false

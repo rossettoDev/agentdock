@@ -52,6 +52,11 @@ class OpenApiContractTest extends UnitTestCase {
     $claim = $schemas['ClaimResult']['properties'];
     $this->assertIsArray($claim);
     $this->assertArrayHasKey('lease_token', $claim);
+    $this->assertArrayHasKey('lease_ttl_seconds', $claim);
+    $this->assertArrayHasKey('heartbeat_interval_seconds', $claim);
+    $task = $schemas['Task']['properties'];
+    $this->assertIsArray($task);
+    $this->assertArrayHasKey('last_execution', $task);
     $problem = $schemas['Problem']['required'];
     $this->assertIsArray($problem);
     $this->assertSame(

@@ -18,6 +18,8 @@ final class ClaimedTask {
     public readonly int $leaseExpiresAt,
     public readonly int $taskVersion,
     public readonly int $generation = 1,
+    public readonly int $leaseTtlSeconds = LeasePolicy::TTL_DEFAULT,
+    public readonly int $heartbeatIntervalSeconds = LeasePolicy::HEARTBEAT_INTERVAL,
   ) {}
 
 }

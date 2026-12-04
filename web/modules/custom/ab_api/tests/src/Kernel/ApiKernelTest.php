@@ -32,11 +32,14 @@ class ApiKernelTest extends KernelTestBase {
     'system',
     'user',
     'options',
+    'text',
+    'filter',
     'ab_core',
     'ab_event',
     'ab_board',
     'ab_agent',
     'ab_communication',
+    'ab_memory',
     'ab_api',
   ];
 
@@ -266,6 +269,61 @@ class ApiKernelTest extends KernelTestBase {
       $this->assertStringNotContainsString('lease-token-secret', $exception->getMessage());
     }
     $this->assertSame(0, $ran);
+  }
+
+  /**
+   * A committed domain failure keeps its write and drops the pending key.
+   */
+  public function testCommittedFailureDoesNotRollBack(): void {
+    $wrote = FALSE;
+    try {
+      $this->service()->execute(
+        $this->actor(),
+        'execution.heartbeat',
+        $this->resource(),
+        $this->key(),
+        '{}',
+        function () use (&$wrote): StoredResponse {
+          $this->container->get('database')->insert('ab_idempotency')
+            ->fields([
+              'workspace' => 'ffffffffffff-ffff-4fff-8fff-ffffffffffff',
+              'actor_id' => 'side-effect',
+              'token_id' => 'tok',
+              'operation' => 'probe.side',
+              'resource_id' => 'ffffffffffff-ffff-4fff-8fff-ffffffffffff',
+              'idempotency_key' => '11111111-1111-4111-8111-111111111111',
+              'request_hash' => hash('sha256', 'side'),
+              'response_status' => 0,
+              'response_body' => 'kept',
+              'sealed' => 0,
+              'status' => 'completed',
+              'expires_at' => $this->container->get('datetime.time')->getRequestTime() + 120,
+              'created' => $this->container->get('datetime.time')->getRequestTime(),
+            ])
+            ->execute();
+          $wrote = TRUE;
+          throw new ApiException(409, 'lease_expired', 'The lease expired. Re-claim the task.', TRUE);
+        },
+      );
+      $this->fail('A committed failure was treated as success.');
+    }
+    catch (ApiException $exception) {
+      $this->assertSame('lease_expired', $exception->errorCode);
+      $this->assertTrue($exception->effectCommitted);
+    }
+    $this->assertTrue($wrote);
+    $kept = $this->container->get('database')->select('ab_idempotency', 'i')
+      ->fields('i', ['response_body'])
+      ->condition('operation', 'probe.side')
+      ->execute()
+      ->fetchField();
+    $this->assertSame('kept', $kept);
+    $pending = $this->container->get('database')->select('ab_idempotency', 'i')
+      ->condition('operation', 'execution.heartbeat')
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+    $this->assertSame(0, (int) $pending);
   }
 
   /**

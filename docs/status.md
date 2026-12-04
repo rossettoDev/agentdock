@@ -2,8 +2,8 @@
 
 O que fazer agora. O histórico com transcrições está congelado em `docs/implementation-status.md`. Evidência nova é uma linha aqui, sem colar a saída do PHPUnit.
 
-**Atualizado:** 2026-12-02
-**Marco:** Webhooks outbound
+**Atualizado:** 2026-12-04
+**Marco:** Lease lifecycle
 **Próxima história:** a definir. US-38, em `docs/backlog-ui-m10.md`, está feita.
 
 ## Feito no M9
@@ -12,7 +12,7 @@ US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão con
 
 ## Última evidência
 
-Lease expirada vs budget, 2026-12-02: `MentionKernelTest` (5 testes) e `LeaseKernelTest::testRecoveryRunsOnce` OK. `guardBudget` recupera lazy a lease vencida (`expired` / `lease-recovery`) antes do orçamento; comentário do dono deixa de receber `422/execution_budget_exceeded` por execução zumbi. Lease viva fora do prazo ainda cai em `duration_budget`.
+Lease lifecycle, 2026-12-04: `LeaseKernelTest`, `ApiKernelTest::testCommittedFailureDoesNotRollBack`, `ApiCycleTest`, `MentionKernelTest`, `OpenApiContractTest`, `McpAdapterTest` OK. Heartbeat/renew com lease vencida deixa de ser desfeito pelo rollback da idempotência; recovery lazy no claim/leitura; `active_execution` só ao vivo + `last_execution`; erros `lease_expired` / `lease_token_stale` / `execution_not_active`; claim/renew expõem TTL e heartbeat; `drush updb` (`ab_agent_update_11006`).
 
 Correções webhook/mensagens, 2026-12-02: `WebhookDeliveryServiceTest` (6 testes), `MessageKernelTest::testBudgetEnforcementScopedToOwner` OK. Cinco correções: (1) Budget exceeded retorna `422/execution_budget_exceeded` em vez de `422/invalid` genérico; (2) `guardBudget` só aplica ao agente dono da execução, não bloqueia nem interrompe outro agente postando na tarefa; (3) Menções deduplicas e sempre UUIDs, nunca IDs numéricos; (4) Loop prevention funciona com `@handle` textual; (5) Payload webhook e API de mensagens incluem `author` (type/id/name). Docs e OpenAPI atualizados.
 

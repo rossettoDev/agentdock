@@ -15,6 +15,8 @@ final class RenewedLease {
     public readonly string $executionUuid,
     public readonly int $leaseExpiresAt,
     public readonly int $generation,
+    public readonly int $leaseTtlSeconds = LeasePolicy::TTL_DEFAULT,
+    public readonly int $heartbeatIntervalSeconds = LeasePolicy::HEARTBEAT_INTERVAL,
   ) {}
 
 }

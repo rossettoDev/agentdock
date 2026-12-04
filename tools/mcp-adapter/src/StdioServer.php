@@ -144,7 +144,7 @@ final class StdioServer {
         'title' => 'Agent Board',
         'version' => '1.0.0',
       ],
-      'instructions' => 'This process is one agent credential. It does not store the lease or renew it again. Call renew_lease before the lease expires, each time with a new idempotency key. A refused lease means stop. Closing this process does not cancel an execution. Creating a task leaves it in backlog. Publishing memory and moving a column stay human.',
+      'instructions' => 'This process is one agent credential. It does not store the lease or renew it again. After claim_task, call renew_lease about every heartbeat_interval_seconds; each renew sets expiry to now + lease_ttl_seconds. Use a new idempotency key every time. lease_expired, lease_token_stale or execution_not_active mean re-claim. active_execution is only a live lease; last_execution is history. Closing this process does not cancel an execution. Creating a task leaves it in backlog. Publishing memory and moving a column stay human.',
     ]);
   }
 

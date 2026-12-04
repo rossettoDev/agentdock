@@ -113,8 +113,10 @@ class ExecutionWriter {
   /**
    * Applies heartbeat, progress, fail, release or delivery.
    *
-   * An expired lease that still matches the holder is interrupted here,
-   * so the caller does not wait for the recovery command.
+   * An expired lease is interrupted before the token is judged, so a
+   * late heartbeat or a stale token still returns the card to ready.
+   * Matching tokens become EXPIRED; mismatched tokens raise a committed
+   * TOKEN rejection after the interruption lands.
    */
   public function mutate(LeaseCommand $command, string $operation): LeaseMutation {
     if (!$this->database->inTransaction()) {
@@ -125,10 +127,10 @@ class ExecutionWriter {
     $task = $this->lockTask($command->taskId, $command->workspaceId, $command->boardId);
     $lease = $this->lockLease($command->taskId);
     $execution = $this->lockExecution($command);
-    $this->assertHolder($command, $execution, $lease);
     $now = $this->time->getRequestTime();
     if ((int) $lease['expires_at'] <= $now) {
-      $this->close(
+      $holderMatches = $this->holderMatches($command, $execution, $lease);
+      $closed = $this->close(
         $command,
         $task,
         $execution,
@@ -140,6 +142,12 @@ class ExecutionWriter {
         $command->agentUuid,
         $now,
       );
+      if (!$closed) {
+        throw new LeaseRejectedException(LeaseRejectedException::STATE, TRUE);
+      }
+      if (!$holderMatches) {
+        throw new LeaseRejectedException(LeaseRejectedException::TOKEN, TRUE);
+      }
       return new LeaseMutation(
         LeaseMutation::EXPIRED,
         NULL,
@@ -148,6 +156,7 @@ class ExecutionWriter {
         $command->executionId,
       );
     }
+    $this->assertHolder($command, $execution, $lease);
     if ($operation === 'heartbeat') {
       return $this->renew($command, $execution, $now);
     }
@@ -348,7 +357,8 @@ class ExecutionWriter {
    * Extends the lease from the injected clock.
    */
   private function renew(LeaseCommand $command, array $execution, int $now): LeaseMutation {
-    $expires = $now + ClaimWriter::LEASE_TTL;
+    $ttl = LeasePolicy::clampTtl($command->leaseTtl);
+    $expires = $now + $ttl;
     $version = ((int) $execution['version']) + 1;
     $this->database->update('ab_execution_lease')
       ->fields(['expires_at' => $expires])
@@ -368,7 +378,13 @@ class ExecutionWriter {
       ->execute();
     return new LeaseMutation(
       LeaseMutation::RENEWED,
-      new RenewedLease($command->executionUuid, $expires, $command->generation),
+      new RenewedLease(
+        $command->executionUuid,
+        $expires,
+        $command->generation,
+        $ttl,
+        LeasePolicy::HEARTBEAT_INTERVAL,
+      ),
       $command->workspaceId,
       $command->taskId,
       $command->executionId,
@@ -489,11 +505,7 @@ class ExecutionWriter {
     if ((int) $lease['agent_id'] !== $command->agentId || (int) $execution['agent'] !== $command->agentId) {
       throw new AgentAccessDeniedException();
     }
-    if ((int) $lease['execution_id'] !== $command->executionId) {
-      throw new LeaseRejectedException(LeaseRejectedException::TOKEN);
-    }
-    $hash = (string) $lease['token_hash'];
-    if (!hash_equals($hash, $command->secretHash)) {
+    if (!$this->tokenMatches($command, $lease)) {
       throw new LeaseRejectedException(LeaseRejectedException::TOKEN);
     }
     if ((int) $lease['generation'] !== $command->generation) {
@@ -503,6 +515,32 @@ class ExecutionWriter {
     if (!in_array($status, ['running', 'waiting_input'], TRUE)) {
       throw new LeaseRejectedException(LeaseRejectedException::STATE);
     }
+  }
+
+  /**
+   * Whether the presented token matches the locked lease holder.
+   */
+  private function holderMatches(LeaseCommand $command, array $execution, array $lease): bool {
+    if ((int) $lease['agent_id'] !== $command->agentId || (int) $execution['agent'] !== $command->agentId) {
+      return FALSE;
+    }
+    if ((int) $lease['execution_id'] !== $command->executionId) {
+      return FALSE;
+    }
+    if ((int) $lease['generation'] !== $command->generation) {
+      return FALSE;
+    }
+    return $this->tokenMatches($command, $lease);
+  }
+
+  /**
+   * Whether the hashed secret matches the lease row.
+   */
+  private function tokenMatches(LeaseCommand $command, array $lease): bool {
+    if ((int) $lease['execution_id'] !== $command->executionId) {
+      return FALSE;
+    }
+    return hash_equals((string) $lease['token_hash'], $command->secretHash);
   }
 
   /**

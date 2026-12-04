@@ -146,11 +146,11 @@ final class ToolCatalog {
           'description' => 'Date-time, or null to clear the due date.',
         ],
       ], ['task_id', 'idempotency_key', 'version']),
-      self::tool('claim_task', 'Claim a ready task. The lease is returned once and is not stored here. Call renew_lease before it expires.', [
+      self::tool('claim_task', 'Claim a ready task. Returns lease_token once, plus lease_expires_at, lease_ttl_seconds and heartbeat_interval_seconds. Call renew_lease about every heartbeat_interval_seconds; renew sets expiry to now + lease_ttl_seconds. lease_expired / lease_token_stale / execution_not_active mean re-claim.', [
         'task_id' => $uuid + ['description' => 'Task UUID.'],
         'idempotency_key' => $key,
       ], ['task_id', 'idempotency_key']),
-      self::tool('renew_lease', 'Extend the lease by one interval. Call again before it expires, with a new idempotency key. Requires executions:write. This process does not store the lease or repeat the call.', [
+      self::tool('renew_lease', 'Extend the lease: sets lease_expires_at to now + lease_ttl_seconds. Call again before expiry with a new idempotency key, about every heartbeat_interval_seconds. Requires executions:write. On lease_expired the card is already back to ready — re-claim. This process does not store the lease or repeat the call.', [
         'execution_id' => $uuid + ['description' => 'Execution UUID.'],
         'lease_token' => $lease,
         'idempotency_key' => $key,

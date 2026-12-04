@@ -44,6 +44,7 @@ services:
       - '@Drupal\ab_agent\ClaimWriter'
       - '@Drupal\ab_agent\AgentOperationGate'
       - '@cache_tags.invalidator'
+      - '@Drupal\ab_agent\ExecutionMaintenance'
   Drupal\ab_agent\ExecutionWriter:
     arguments:
       - '@database'
@@ -61,6 +62,7 @@ services:
       - '@Drupal\ab_agent\ExecutionWriter'
       - '@Drupal\ab_agent\AgentOperationGate'
       - '@cache_tags.invalidator'
+      - '@datetime.time'
   Drupal\ab_agent\TaskReview:
     arguments:
       - '@database'

@@ -162,6 +162,7 @@ final class CommunicationSchema {
         'uuid' => ['uuid'],
       ],
       'indexes' => [
+        'thread_insertion' => ['thread_id', 'id'],
         'thread_created' => ['thread_id', 'created', 'id'],
         'workspace' => ['workspace'],
       ],

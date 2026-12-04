@@ -265,11 +265,11 @@ INNER JOIN LATERAL (
   SELECT body, created, id
   FROM {ab_message} message
   WHERE message.thread_id = thread.id
-  ORDER BY message.created DESC, message.id DESC
+  ORDER BY message.id DESC
   LIMIT 1
 ) last_message ON TRUE
 WHERE thread.workspace = :workspace AND board.archived = :archived
-ORDER BY last_message.created DESC, last_message.id DESC
+ORDER BY last_message.id DESC
 LIMIT 5
 SQL;
     $items = [];

@@ -106,6 +106,9 @@ class MessageService {
     $this->assertKind($actor, $kind);
     $this->assertMayWrite($actor, $place['board']);
     $recipients = $this->recipients($place, $mentions);
+    $delivery = NULL;
+    $messageUuid = '';
+    $threadUuid = '';
     $transaction = $this->database->startTransaction();
     try {
       if ($actor->actorType === ActorContext::TYPE_AGENT) {
@@ -121,7 +124,9 @@ class MessageService {
       $replyId = $this->replyId($thread['id'], $replyTo);
       $executionId = $this->executionId($actor, $place, $executionUuid);
       $messageUuid = $this->uuid->generate();
-      $now = $this->time->getRequestTime();
+      // Stamp at insert time, not request start: long agent requests
+      // otherwise keep a stale REQUEST_TIME and invert thread order.
+      $now = $this->stampCreated((int) $thread['id'], $replyId);
       $messageId = (int) $this->database->insert('ab_message')
         ->fields([
           'uuid' => $messageUuid,
@@ -180,7 +185,8 @@ class MessageService {
         'ab_workspace_messages:' . $place['workspaceId'],
       ]);
 
-      // Trigger webhook delivery asynchronously (fire-and-forget).
+      // Collect webhook args; deliver only after commit so slow HTTP
+      // never holds board/task locks or rolls the message back.
       $taskTitle = NULL;
       $taskStatus = NULL;
       if ($place['taskId'] > 0) {
@@ -192,7 +198,7 @@ class MessageService {
       }
       $board = $place['board'];
       if ($board instanceof Board) {
-        $this->webhooks->deliverMentions(
+        $delivery = [
           $actor,
           $place['workspaceId'],
           $place['workspaceUuid'],
@@ -209,11 +215,12 @@ class MessageService {
           $body,
           $replyTo,
           $now,
-          $mentions
-        );
+          $mentions,
+        ];
       }
 
-      return new PostedMessage($messageUuid, $thread['uuid'], $kind);
+      $threadUuid = $thread['uuid'];
+      unset($transaction);
     }
     catch (MessageRejectedException $exception) {
       if ($exception->getMessage() !== MessageRejectedException::BUDGET) {
@@ -225,6 +232,12 @@ class MessageService {
       $transaction->rollBack();
       throw $exception;
     }
+
+    if (is_array($delivery)) {
+      $this->deliverOutboundMentions(...$delivery);
+    }
+
+    return new PostedMessage($messageUuid, $threadUuid, $kind);
   }
 
   /**
@@ -260,6 +273,7 @@ class MessageService {
       'taskId' => $taskId,
     ]);
     $messageUuid = $this->uuid->generate();
+    $replyId = $this->replyId($thread['id'], $replyTo);
     $id = $this->database->insert('ab_message')
       ->fields([
         'uuid' => $messageUuid,
@@ -269,9 +283,9 @@ class MessageService {
         'actor_id' => $actor->actorId,
         'kind' => $kind,
         'body' => $body,
-        'reply_to' => $this->replyId($thread['id'], $replyTo),
+        'reply_to' => $replyId,
         'execution_id' => $executionId,
-        'created' => $this->time->getRequestTime(),
+        'created' => $this->stampCreated((int) $thread['id'], $replyId),
       ])
       ->execute();
     return new AppendedMessage((int) $id, $messageUuid, $thread['uuid'], $kind);
@@ -342,17 +356,11 @@ class MessageService {
     ]);
     $query->addField('p', 'uuid', 'reply_uuid');
     $query->condition('m.thread_id', $thread['id']);
+    // Insertion order (id) is authoritative. Cursor stays created.id for
+    // compatibility, but pagination keys only on id.
     if ($before !== NULL) {
-      $older = $query->orConditionGroup()
-        ->condition('m.created', $before['created'], '<')
-        ->condition(
-          $query->andConditionGroup()
-            ->condition('m.created', $before['created'])
-            ->condition('m.id', $before['id'], '<'),
-        );
-      $query->condition($older);
+      $query->condition('m.id', $before['id'], '<');
     }
-    $query->orderBy('m.created', 'DESC');
     $query->orderBy('m.id', 'DESC');
     $query->range(0, $limit + 1);
     $rows = $query->execute()->fetchAll();
@@ -412,7 +420,6 @@ class MessageService {
       $last = $this->database->select('ab_message', 'm')
         ->fields('m', ['body', 'created', 'id'])
         ->condition('thread_id', (int) $thread->id)
-        ->orderBy('created', 'DESC')
         ->orderBy('id', 'DESC')
         ->range(0, 1)
         ->execute()
@@ -446,10 +453,7 @@ class MessageService {
       ];
     }
     usort($rows, static function (array $left, array $right): int {
-      if ($left['created'] === $right['created']) {
-        return $right['id'] <=> $left['id'];
-      }
-      return $right['created'] <=> $left['created'];
+      return $right['id'] <=> $left['id'];
     });
     $items = [];
     foreach ($rows as $row) {
@@ -487,6 +491,48 @@ class MessageService {
    * Tests override this to prove a failure rolls the write back.
    */
   protected function afterRecord(): void {
+  }
+
+  /**
+   * Delivers mention webhooks after the message transaction commits.
+   *
+   * Tests override this to prove delivery runs outside the transaction.
+   *
+   * @param mixed ...$args
+   *   Arguments for WebhookDeliveryService::deliverMentions().
+   */
+  protected function deliverOutboundMentions(mixed ...$args): void {
+    $this->webhooks->deliverMentions(...$args);
+  }
+
+  /**
+   * Stamps created at insert time, never earlier than parent or last message.
+   *
+   * Uses getCurrentTime() for wall clock at insert. getRequestTime() is the
+   * request start and stays stale for long agent/MCP requests, which is what
+   * inverted production threads (parent id lower, created later than replies).
+   */
+  private function stampCreated(int $threadId, ?int $replyId): int {
+    $now = $this->time->getCurrentTime();
+    $floor = $now;
+    if ($replyId !== NULL) {
+      $parentCreated = $this->database->select('ab_message', 'm')
+        ->fields('m', ['created'])
+        ->condition('id', $replyId)
+        ->execute()
+        ->fetchField();
+      if ($parentCreated !== FALSE) {
+        $floor = max($floor, (int) $parentCreated);
+      }
+    }
+    $lastCreated = $this->database->query(
+      'SELECT created FROM {ab_message} WHERE thread_id = :thread ORDER BY id DESC LIMIT 1',
+      [':thread' => $threadId],
+    )->fetchField();
+    if ($lastCreated !== FALSE) {
+      $floor = max($floor, (int) $lastCreated);
+    }
+    return $floor;
   }
 
   /**
@@ -549,7 +595,7 @@ class MessageService {
    */
   private function storeMentions(array $place, int $messageId, array $recipients): array {
     $signals = [];
-    $now = $this->time->getRequestTime();
+    $now = $this->time->getCurrentTime();
     foreach ($recipients as $recipient) {
       $uuid = $this->uuid->generate();
       $signals[] = [
@@ -872,7 +918,7 @@ class MessageService {
           'workspace' => (int) $place['workspaceId'],
           'board_id' => (int) $place['boardId'],
           'task_id' => (int) $place['taskId'],
-          'created' => $this->time->getRequestTime(),
+          'created' => $this->time->getCurrentTime(),
         ])
         ->execute();
     }
@@ -997,6 +1043,8 @@ class MessageService {
 
   /**
    * Parses a cursor of created time and message id.
+   *
+   * Format stays created.id for clients. Pagination uses only id.
    */
   private function cursor(?string $cursor): ?array {
     if ($cursor === NULL || $cursor === '') {

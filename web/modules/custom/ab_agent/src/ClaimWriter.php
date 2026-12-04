@@ -23,8 +23,10 @@ class ClaimWriter {
 
   /**
    * Seconds a claim holds the task before a later heartbeat.
+   *
+   * Prefer LeasePolicy::TTL_DEFAULT. Kept for existing call sites.
    */
-  public const LEASE_TTL = 120;
+  public const LEASE_TTL = LeasePolicy::TTL_DEFAULT;
 
   public function __construct(
     private readonly Connection $database,
@@ -49,7 +51,8 @@ class ClaimWriter {
     $this->rejectExistingLease($command->taskId);
     $this->assertAvailable($command, $task);
     $now = $this->time->getRequestTime();
-    $expires = $now + self::LEASE_TTL;
+    $ttl = LeasePolicy::clampTtl($command->leaseTtl);
+    $expires = $now + $ttl;
     $attempt = $this->nextAttempt($command->taskId);
     $executionId = $this->insertExecution($command, $attempt, $now, $expires);
     $secret = $this->insertLease($command, $executionId, $now, $expires);
@@ -87,6 +90,8 @@ class ClaimWriter {
       $expires,
       $version,
       1,
+      $ttl,
+      LeasePolicy::HEARTBEAT_INTERVAL,
     );
   }
 
@@ -125,7 +130,8 @@ class ClaimWriter {
   /**
    * Refuses a task that already has a lease row.
    *
-   * An expired row stays until a later recovery clears it.
+   * Callers recover expired leases in their own transaction before
+   * claim, so a stale row here is a true conflict.
    */
   private function rejectExistingLease(int $taskId): void {
     $existing = $this->database->query(

@@ -191,6 +191,8 @@ class LeaseKernelTest extends KernelTestBase {
     }
     catch (LeaseRejectedException $exception) {
       $this->assertSame(LeaseRejectedException::EXPIRED, $exception->getMessage());
+      $this->assertTrue($exception->effectCommitted);
+      $this->assertSame(LeaseRejectedException::CODE_EXPIRED, $exception->errorCode());
       $this->assertStringNotContainsString($secret, $exception->getMessage());
     }
     $stored = $this->reload($task);
@@ -286,6 +288,7 @@ class LeaseKernelTest extends KernelTestBase {
       $this->container->get(ExecutionWriter::class),
       $this->container->get('Drupal\ab_agent\AgentOperationGate'),
       $this->container->get('cache_tags.invalidator'),
+      $this->container->get('datetime.time'),
     ) extends ExecutionMaintenance {
 
       /**
@@ -344,6 +347,45 @@ class LeaseKernelTest extends KernelTestBase {
     $next = $this->claims()->claim($holder, $claimed->taskUuid);
     $this->assertSame('2', $this->execution($next)->get('attempt')->getString());
     $this->assertSame('interrupted', $this->execution($claimed)->get('status')->getString());
+  }
+
+  /**
+   * Expired leases recover on claim and reject a late stale token once.
+   */
+  public function testExpiredLeaseRecoversOnClaimAndStaleToken(): void {
+    $ada = $this->createUserAccount('ada5', 'ada5@example.com');
+    $workspace = $this->creator()->create($ada, 'Casa Lazy', 'America/Sao_Paulo');
+    $this->setCurrentUser($ada);
+    $board = $this->boards()->create($workspace, 'Quadro', '');
+    $agent = $this->agents()->create($workspace, 'Revisor', '', '', TRUE, 1);
+    $this->grants()->grant($agent, $board, [WorkspacePermission::WRITE]);
+    $issued = $this->tokens()->issue($agent, [
+      AgentTokenScope::TASKS_CLAIM,
+      AgentTokenScope::EXECUTIONS_WRITE,
+    ]);
+    $holder = $this->actorFor($agent, $workspace, $issued->publicId);
+    $first = $this->claim($holder, $board, 'Esquecida');
+    $this->clock->advance(ClaimWriter::LEASE_TTL);
+    try {
+      $this->leases()->heartbeat($holder, $first->executionUuid, 'ab_lease_' . str_repeat('a', 32) . '.' . str_repeat('b', 64), 1);
+      $this->fail('A stale token renewed an expired lease.');
+    }
+    catch (LeaseRejectedException $exception) {
+      $this->assertSame(LeaseRejectedException::TOKEN, $exception->getMessage());
+      $this->assertTrue($exception->effectCommitted);
+      $this->assertSame(LeaseRejectedException::CODE_TOKEN, $exception->errorCode());
+    }
+    $task = $this->reloadByUuid($first->taskUuid);
+    $this->assertSame('ready', $task->get('status')->getString());
+    $this->assertSame('', $task->get('active_execution')->getString());
+    $this->assertSame('interrupted', $this->execution($first)->get('status')->getString());
+    $this->assertCount(1, $this->eventsOf('execution.interrupted'));
+    $this->assertFalse($this->leases()->recoverTaskIfExpired((int) $task->id()));
+    $this->assertCount(1, $this->eventsOf('execution.interrupted'));
+    $second = $this->claims()->claim($holder, $first->taskUuid);
+    $this->assertSame('2', $this->execution($second)->get('attempt')->getString());
+    $this->assertSame($second->leaseTtlSeconds, ClaimWriter::LEASE_TTL);
+    $this->assertSame(ExecutionMaintenance::HEARTBEAT_INTERVAL, $second->heartbeatIntervalSeconds);
   }
 
   /**

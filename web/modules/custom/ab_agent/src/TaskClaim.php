@@ -19,7 +19,8 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
  *
  * The actor comes from the token. The method does not accept an
  * agent id argument, and a second claim conflicts instead of
- * replaying the lease secret.
+ * replaying the lease secret. Expired leases on the target task are
+ * recovered before the claim transaction starts.
  */
 class TaskClaim {
 
@@ -29,6 +30,7 @@ class TaskClaim {
     private readonly ClaimWriter $writer,
     private readonly AgentOperationGate $gate,
     private readonly CacheTagsInvalidatorInterface $cacheTagsInvalidator,
+    private readonly ExecutionMaintenance $leases,
   ) {}
 
   /**
@@ -54,6 +56,8 @@ class TaskClaim {
     if (!is_string($tokenId) || $tokenId === '') {
       throw new AgentAccessDeniedException();
     }
+    $this->leases->recoverTaskIfExpired((int) $task->id());
+    $ttl = $this->agentLeaseTtl($agent);
     $transaction = $this->database->startTransaction();
     try {
       $claimed = $this->writer->execute(new ClaimCommand(
@@ -66,6 +70,7 @@ class TaskClaim {
         (int) $board->id(),
         (int) $agent->get('concurrency_limit')->getString(),
         $tokenId,
+        $ttl,
       ));
       $this->afterRecord($claimed);
       $this->entityTypeManager->getStorage('ab_task')->resetCache([(int) $task->id()]);
@@ -87,6 +92,17 @@ class TaskClaim {
    * Tests override this to prove a failure rolls the claim back.
    */
   protected function afterRecord(ClaimedTask $claimed): void {
+  }
+
+  /**
+   * Reads the agent's configured TTL, or the default.
+   */
+  private function agentLeaseTtl(Agent $agent): int {
+    if (!$agent->hasField('lease_ttl_seconds')) {
+      return LeasePolicy::TTL_DEFAULT;
+    }
+    $raw = (int) $agent->get('lease_ttl_seconds')->getString();
+    return LeasePolicy::clampTtl($raw > 0 ? $raw : LeasePolicy::TTL_DEFAULT);
   }
 
   /**

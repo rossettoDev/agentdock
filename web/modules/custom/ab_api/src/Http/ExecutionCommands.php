@@ -92,6 +92,8 @@ final class ExecutionCommands {
           'task_id' => $claimed->taskUuid,
           'lease_token' => $claimed->leaseToken,
           'lease_expires_at' => $this->documents->time($claimed->leaseExpiresAt),
+          'lease_ttl_seconds' => $claimed->leaseTtlSeconds,
+          'heartbeat_interval_seconds' => $claimed->heartbeatIntervalSeconds,
           'task_version' => $claimed->taskVersion,
         ];
         return new StoredResponse(201, $this->encode($data));
@@ -111,7 +113,11 @@ final class ExecutionCommands {
       if (!$renewed instanceof RenewedLease) {
         throw new \RuntimeException('The heartbeat did not renew the lease.');
       }
-      return [200, ['lease_expires_at' => $this->documents->time($renewed->leaseExpiresAt)]];
+      return [200, [
+        'lease_expires_at' => $this->documents->time($renewed->leaseExpiresAt),
+        'lease_ttl_seconds' => $renewed->leaseTtlSeconds,
+        'heartbeat_interval_seconds' => $renewed->heartbeatIntervalSeconds,
+      ]];
     });
   }
 
@@ -487,7 +493,15 @@ final class ExecutionCommands {
     try {
       return $call();
     }
-    catch (LeaseRejectedException | ClaimRejectedException | ExecutionRejectedException) {
+    catch (LeaseRejectedException $exception) {
+      throw new ApiException(
+        409,
+        $exception->errorCode(),
+        $exception->detail(),
+        $exception->effectCommitted,
+      );
+    }
+    catch (ClaimRejectedException | ExecutionRejectedException) {
       throw new ApiException(409, 'conflict', ProblemDetails::fixedDetail(409));
     }
     catch (MessageRejectedException $exception) {

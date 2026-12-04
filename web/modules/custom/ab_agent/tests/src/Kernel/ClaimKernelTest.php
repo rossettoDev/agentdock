@@ -14,6 +14,7 @@ use Drupal\ab_agent\ClaimRejectedException;
 use Drupal\ab_agent\ClaimWriter;
 use Drupal\ab_agent\Entity\Agent;
 use Drupal\ab_agent\Entity\Execution;
+use Drupal\ab_agent\ExecutionMaintenance;
 use Drupal\ab_agent\TaskClaim;
 use Drupal\ab_board\BoardManager;
 use Drupal\ab_board\Entity\Board;
@@ -244,6 +245,7 @@ class ClaimKernelTest extends KernelTestBase {
       $this->container->get(ClaimWriter::class),
       $this->container->get('Drupal\ab_agent\AgentOperationGate'),
       $this->container->get('cache_tags.invalidator'),
+      $this->container->get(ExecutionMaintenance::class),
     ) extends TaskClaim {
 
       /**

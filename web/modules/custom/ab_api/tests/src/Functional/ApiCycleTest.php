@@ -103,7 +103,7 @@ class ApiCycleTest extends BrowserTestBase {
       'HTTP_IDEMPOTENCY_KEY' => '22222222-2222-4222-8222-222222222222',
       'HTTP_X_EXECUTION_LEASE' => $badLease,
     ], '{}');
-    $this->assertProblem($rejected, 409, 'conflict');
+    $this->assertProblem($rejected, 409, 'lease_token_stale');
     $this->assertStringNotContainsString($badLease, (string) $rejected->getContent());
 
     $missing = $this->call('POST', $prefix . '/executions/' . $execution . '/heartbeat', $bearer + $json + [
@@ -111,12 +111,16 @@ class ApiCycleTest extends BrowserTestBase {
     ], '{}');
     $this->assertProblem($missing, 428, 'precondition_required');
 
+    $this->assertSame(120, $claimed['body']['data']['lease_ttl_seconds']);
+    $this->assertSame(30, $claimed['body']['data']['heartbeat_interval_seconds']);
     $beat = $this->json('POST', $prefix . '/executions/' . $execution . '/heartbeat', $bearer + $json + [
       'HTTP_IDEMPOTENCY_KEY' => '44444444-4444-4444-8444-444444444444',
       'HTTP_X_EXECUTION_LEASE' => $lease,
     ], '{}');
     $this->assertSame(200, $beat['status']);
     $this->assertArrayNotHasKey('lease_token', $beat['body']['data']);
+    $this->assertSame(120, $beat['body']['data']['lease_ttl_seconds']);
+    $this->assertSame(30, $beat['body']['data']['heartbeat_interval_seconds']);
 
     $note = $this->json('POST', $prefix . '/executions/' . $execution . '/progress', $bearer + $json + [
       'HTTP_IDEMPOTENCY_KEY' => '55555555-5555-4555-8555-555555555555',
@@ -187,6 +191,9 @@ class ApiCycleTest extends BrowserTestBase {
     ], '{"version":' . $version . '}');
     $this->assertSame(200, $approved['status']);
     $this->assertSame('done', $approved['body']['data']['status']);
+    $this->assertNull($approved['body']['data']['active_execution']);
+    $this->assertNull($approved['body']['data']['assigned_agent']);
+    $this->assertSame($execution, $approved['body']['data']['last_execution']);
 
     $page = $this->json('GET', $prefix . '/threads/' . $thread . '/messages');
     $this->assertSame(200, $page['status']);
@@ -217,6 +224,34 @@ class ApiCycleTest extends BrowserTestBase {
     $this->assertSame('interrupted', $released['body']['data']['status']);
     $this->assertSame(0, $this->sealedClaims((string) $second->uuid()));
     $this->assertSame('ready', $this->taskStatus((string) $second->uuid()));
+
+    $third = $tasks->create($board, ['title' => 'Lease vencida no heartbeat']);
+    $tasks->transition($third, 'ready', 1);
+    $expiredClaim = $this->json('POST', $prefix . '/tasks/' . $third->uuid() . '/claim', $bearer + $json + [
+      'HTTP_IDEMPOTENCY_KEY' => '13131313-1313-4313-8313-131313131313',
+    ], '{}');
+    $this->assertSame(201, $expiredClaim['status']);
+    $expiredExecution = $expiredClaim['body']['data']['execution_id'];
+    $expiredLease = $expiredClaim['body']['data']['lease_token'];
+    $this->container->get('database')->update('ab_execution_lease')
+      ->fields(['expires_at' => 1])
+      ->condition('task_id', (int) $third->id())
+      ->execute();
+    $expiredBeat = $this->call('POST', $prefix . '/executions/' . $expiredExecution . '/heartbeat', $bearer + $json + [
+      'HTTP_IDEMPOTENCY_KEY' => '14141414-1414-4414-8414-141414141414',
+      'HTTP_X_EXECUTION_LEASE' => $expiredLease,
+    ], '{}');
+    $this->assertProblem($expiredBeat, 409, 'lease_expired');
+    $this->assertSame('ready', $this->taskStatus((string) $third->uuid()));
+    $this->assertSame('interrupted', (string) $this->container->get('database')->query(
+      'SELECT status FROM {ab_execution} WHERE uuid = :uuid',
+      [':uuid' => $expiredExecution],
+    )->fetchField());
+    $staleRelease = $this->call('POST', $prefix . '/executions/' . $expiredExecution . '/release', $bearer + $json + [
+      'HTTP_IDEMPOTENCY_KEY' => '15151515-1515-4515-8515-151515151515',
+      'HTTP_X_EXECUTION_LEASE' => $expiredLease,
+    ], '{}');
+    $this->assertProblem($staleRelease, 409, 'execution_not_active');
   }
 
   /**

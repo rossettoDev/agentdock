@@ -11,6 +11,7 @@ use Drupal\ab_board\Entity\Task;
 use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Authorization\ScopedResourceNotFoundException;
 use Drupal\ab_core\Entity\Workspace;
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -20,6 +21,8 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
  *
  * The actor comes from the token. A second recovery does not record
  * another event. Delivery ends the lease and waits for a human.
+ * Expired leases are interrupted inside the mutation and marked
+ * effectCommitted so an outer idempotency transaction cannot undo them.
  */
 class ExecutionMaintenance {
 
@@ -28,7 +31,7 @@ class ExecutionMaintenance {
    *
    * A faster call is still accepted. The lease lasts LEASE_TTL seconds.
    */
-  public const HEARTBEAT_INTERVAL = 30;
+  public const HEARTBEAT_INTERVAL = LeasePolicy::HEARTBEAT_INTERVAL;
 
   public function __construct(
     private readonly Connection $database,
@@ -36,13 +39,16 @@ class ExecutionMaintenance {
     private readonly ExecutionWriter $writer,
     private readonly AgentOperationGate $gate,
     private readonly CacheTagsInvalidatorInterface $cacheTagsInvalidator,
+    private readonly TimeInterface $time,
   ) {}
 
   /**
    * Extends the current lease from the injected clock.
    *
    * @throws \Drupal\ab_agent\LeaseRejectedException
-   *   The lease is expired, stale or no longer active.
+   *   The lease is expired, stale or no longer active. When the lease
+   *   had already expired, effectCommitted is TRUE so callers keep the
+   *   interruption instead of rolling it back.
    */
   public function heartbeat(ActorContext $actor, string $executionUuid, string $leaseToken, int $generation): RenewedLease {
     $mutation = $this->mutate($actor, $executionUuid, $leaseToken, $generation, 'heartbeat', '');
@@ -50,6 +56,40 @@ class ExecutionMaintenance {
       throw new \RuntimeException('The heartbeat did not renew the lease.');
     }
     return $mutation->renewed;
+  }
+
+  /**
+   * Interrupts one expired lease in its own transaction.
+   *
+   * Used by claim and read paths so recovery does not depend on cron.
+   * A second call finds nothing and records no event.
+   */
+  public function recoverTaskIfExpired(int $taskId): bool {
+    $now = $this->time->getRequestTime();
+    $expires = $this->database->query(
+      'SELECT expires_at FROM {ab_execution_lease} WHERE task_id = :task',
+      [':task' => $taskId],
+    )->fetchField();
+    if ($expires === FALSE || (int) $expires > $now) {
+      return FALSE;
+    }
+    $transaction = $this->database->startTransaction();
+    try {
+      $mutation = $this->writer->recoverExpiredTask($taskId, $now);
+      if ($mutation instanceof LeaseMutation) {
+        $this->forget($mutation);
+        return TRUE;
+      }
+    }
+    catch (LeaseRejectedException) {
+      $transaction->rollBack();
+      return FALSE;
+    }
+    catch (\Throwable $exception) {
+      $transaction->rollBack();
+      throw $exception;
+    }
+    return FALSE;
   }
 
   /**
@@ -133,6 +173,7 @@ class ExecutionMaintenance {
     if (!is_string($tokenId) || $tokenId === '') {
       throw new AgentAccessDeniedException();
     }
+    $ttl = $this->agentLeaseTtl($agent);
     $transaction = $this->database->startTransaction();
     try {
       $mutation = $this->writer->mutate(new LeaseCommand(
@@ -152,6 +193,7 @@ class ExecutionMaintenance {
         $note,
         $summary,
         $links,
+        $ttl,
       ), $operation);
       $this->afterRecord($mutation);
       if ($mutation->kind !== LeaseMutation::RENEWED && $mutation->kind !== LeaseMutation::READY) {
@@ -161,12 +203,12 @@ class ExecutionMaintenance {
         'ab_agent_signal:' . $agent->id(),
       ]);
       if ($mutation->kind === LeaseMutation::EXPIRED) {
-        throw new LeaseRejectedException(LeaseRejectedException::EXPIRED);
+        throw new LeaseRejectedException(LeaseRejectedException::EXPIRED, TRUE);
       }
       return $mutation;
     }
     catch (LeaseRejectedException $exception) {
-      if ($exception->getMessage() !== LeaseRejectedException::EXPIRED) {
+      if (!$exception->effectCommitted) {
         $transaction->rollBack();
       }
       throw $exception;
@@ -175,6 +217,17 @@ class ExecutionMaintenance {
       $transaction->rollBack();
       throw $exception;
     }
+  }
+
+  /**
+   * Reads the agent's configured TTL, or the default.
+   */
+  private function agentLeaseTtl(Agent $agent): int {
+    if (!$agent->hasField('lease_ttl_seconds')) {
+      return LeasePolicy::TTL_DEFAULT;
+    }
+    $raw = (int) $agent->get('lease_ttl_seconds')->getString();
+    return LeasePolicy::clampTtl($raw > 0 ? $raw : LeasePolicy::TTL_DEFAULT);
   }
 
   /**

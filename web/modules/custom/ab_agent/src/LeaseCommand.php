@@ -28,6 +28,7 @@ final class LeaseCommand {
     public readonly string $note = '',
     public readonly string $summary = '',
     public readonly array $links = [],
+    public readonly int $leaseTtl = LeasePolicy::TTL_DEFAULT,
   ) {}
 
 }

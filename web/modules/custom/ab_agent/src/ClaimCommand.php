@@ -19,6 +19,7 @@ final class ClaimCommand {
     public readonly int $boardId,
     public readonly int $concurrencyLimit,
     public readonly string $tokenId,
+    public readonly int $leaseTtl = LeasePolicy::TTL_DEFAULT,
   ) {}
 
 }

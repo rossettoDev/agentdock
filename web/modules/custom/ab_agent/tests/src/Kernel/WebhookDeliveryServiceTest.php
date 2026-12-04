@@ -11,6 +11,7 @@ use Drupal\ab_board\Entity\Task;
 use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Entity\Workspace;
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\user\Entity\User;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -65,9 +66,11 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
    * Tests text mention parsing detects @handle in message body.
    */
   public function testTextMentionParsing(): void {
+    $owner = $this->owner();
     $workspace = Workspace::create([
       'name' => 'Test Workspace',
       'timezone' => 'America/Sao_Paulo',
+      'owner' => $owner->id(),
     ]);
     $workspace->save();
 
@@ -84,7 +87,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $board = Board::create([
       'workspace' => $workspace->id(),
-      'title' => 'Test Board',
+      'name' => 'Test Board',
     ]);
     $board->save();
 
@@ -109,9 +112,9 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $actor = new ActorContext(
       ActorContext::TYPE_HUMAN,
-      1,
+      (string) $owner->id(),
       (string) $workspace->uuid(),
-      FALSE
+      []
     );
 
     // Test message with @TestBot mention.
@@ -143,9 +146,11 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
    * Tests loop prevention: agent doesn't get webhook for own message.
    */
   public function testLoopPrevention(): void {
+    $owner = $this->owner();
     $workspace = Workspace::create([
       'name' => 'Test Workspace',
       'timezone' => 'America/Sao_Paulo',
+      'owner' => $owner->id(),
     ]);
     $workspace->save();
 
@@ -162,7 +167,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $board = Board::create([
       'workspace' => $workspace->id(),
-      'title' => 'Test Board',
+      'name' => 'Test Board',
     ]);
     $board->save();
 
@@ -185,9 +190,9 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
     // Actor is the agent itself.
     $actor = new ActorContext(
       ActorContext::TYPE_AGENT,
-      (int) $agent->id(),
+      (string) $agent->uuid(),
       (string) $workspace->uuid(),
-      FALSE
+      []
     );
 
     // Message mentions the agent via structured mention.
@@ -224,9 +229,11 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
    * Tests webhook not delivered when agent has no board grant.
    */
   public function testNoDeliveryWithoutGrant(): void {
+    $owner = $this->owner();
     $workspace = Workspace::create([
       'name' => 'Test Workspace',
       'timezone' => 'America/Sao_Paulo',
+      'owner' => $owner->id(),
     ]);
     $workspace->save();
 
@@ -243,7 +250,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $board = Board::create([
       'workspace' => $workspace->id(),
-      'title' => 'Test Board',
+      'name' => 'Test Board',
     ]);
     $board->save();
 
@@ -258,9 +265,9 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $actor = new ActorContext(
       ActorContext::TYPE_HUMAN,
-      1,
+      (string) $owner->id(),
       (string) $workspace->uuid(),
-      FALSE
+      []
     );
 
     $service->deliverMentions(
@@ -291,9 +298,11 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
    * Tests UUID-only mentions without numeric ID duplication.
    */
   public function testMentionsUseUuidsOnly(): void {
+    $owner = $this->owner();
     $workspace = Workspace::create([
       'name' => 'Test Workspace',
       'timezone' => 'America/Sao_Paulo',
+      'owner' => $owner->id(),
     ]);
     $workspace->save();
 
@@ -310,7 +319,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $board = Board::create([
       'workspace' => $workspace->id(),
-      'title' => 'Test Board',
+      'name' => 'Test Board',
     ]);
     $board->save();
 
@@ -338,9 +347,9 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $actor = new ActorContext(
       ActorContext::TYPE_HUMAN,
-      1,
+      (string) $owner->id(),
       (string) $workspace->uuid(),
-      FALSE
+      []
     );
 
     $service->deliverMentions(
@@ -349,7 +358,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
       (string) $workspace->uuid(),
       (int) $board->id(),
       (string) $board->uuid(),
-      $board->get('title')->getString(),
+      $board->label(),
       0,
       '',
       NULL,
@@ -386,9 +395,11 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
    * Tests self-mention loop prevention via text @handle.
    */
   public function testTextMentionLoopPrevention(): void {
+    $owner = $this->owner();
     $workspace = Workspace::create([
       'name' => 'Test Workspace',
       'timezone' => 'America/Sao_Paulo',
+      'owner' => $owner->id(),
     ]);
     $workspace->save();
 
@@ -405,7 +416,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $board = Board::create([
       'workspace' => $workspace->id(),
-      'title' => 'Test Board',
+      'name' => 'Test Board',
     ]);
     $board->save();
 
@@ -429,7 +440,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
       ActorContext::TYPE_AGENT,
       (string) $agent->uuid(),
       (string) $workspace->uuid(),
-      FALSE
+      []
     );
 
     $service->deliverMentions(
@@ -438,7 +449,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
       (string) $workspace->uuid(),
       (int) $board->id(),
       (string) $board->uuid(),
-      $board->get('title')->getString(),
+      $board->label(),
       0,
       '',
       NULL,
@@ -459,9 +470,11 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
    * Tests webhook payload includes author metadata.
    */
   public function testWebhookPayloadIncludesAuthor(): void {
+    $owner = $this->owner();
     $workspace = Workspace::create([
       'name' => 'Test Workspace',
       'timezone' => 'America/Sao_Paulo',
+      'owner' => $owner->id(),
     ]);
     $workspace->save();
 
@@ -478,7 +491,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $board = Board::create([
       'workspace' => $workspace->id(),
-      'title' => 'Test Board',
+      'name' => 'Test Board',
     ]);
     $board->save();
 
@@ -515,9 +528,9 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $actor = new ActorContext(
       ActorContext::TYPE_HUMAN,
-      (int) $user->id(),
+      (string) $user->id(),
       (string) $workspace->uuid(),
-      FALSE
+      []
     );
 
     $service->deliverMentions(
@@ -526,7 +539,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
       (string) $workspace->uuid(),
       (int) $board->id(),
       (string) $board->uuid(),
-      $board->get('title')->getString(),
+      $board->label(),
       0,
       '',
       NULL,
@@ -555,9 +568,11 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
    * Tests HMAC signature format is correct (Stripe-style).
    */
   public function testHmacSignatureFormat(): void {
+    $owner = $this->owner();
     $workspace = Workspace::create([
       'name' => 'Test Workspace',
       'timezone' => 'America/Sao_Paulo',
+      'owner' => $owner->id(),
     ]);
     $workspace->save();
 
@@ -575,7 +590,7 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $board = Board::create([
       'workspace' => $workspace->id(),
-      'title' => 'Test Board',
+      'name' => 'Test Board',
     ]);
     $board->save();
 
@@ -605,9 +620,9 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $actor = new ActorContext(
       ActorContext::TYPE_HUMAN,
-      1,
+      (string) $owner->id(),
       (string) $workspace->uuid(),
-      FALSE
+      []
     );
 
     $timestamp = time();
@@ -643,6 +658,20 @@ class WebhookDeliveryServiceTest extends KernelTestBase {
 
     $expectedHmac = hash_hmac('sha256', $t . '.' . $capturedBody, $secret);
     $this->assertEquals($expectedHmac, $hmac);
+  }
+
+
+  /**
+   * Creates and returns an active owner account.
+   */
+  private function owner(): User {
+    $user = User::create([
+      'name' => 'webhook_owner_' . uniqid(),
+      'mail' => uniqid() . '@example.com',
+      'status' => 1,
+    ]);
+    $user->save();
+    return $user;
   }
 
 }

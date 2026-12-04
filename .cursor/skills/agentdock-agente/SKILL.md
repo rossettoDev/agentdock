@@ -73,11 +73,11 @@ Busca vazia: siga para o claim. Resposta 403 em `search_memory` ou `get_memory`:
 
 ### Durante
 
-`renew_lease` antes de cada passo longo e de novo se o turno passar de um minuto. Cada chamada usa um `idempotency_key` novo e os `execution_id` e `lease_token` do `claim_task`. `report_progress` para notas curtas. `post_message` com o `task_id` para registrar no fio. `request_human_input` quando faltar decisao humana; pare e espere. `submit_result` com resumo e links. Quem aprova e um humano. Nao chame `search_memory`, `get_memory`, `create_memory_draft` nem `revise_memory` enquanto a lease estiver ativa. `update_task` nao muda a coluna.
+`renew_lease` antes de cada passo longo e de novo se o turno passar de um minuto. Cada chamada usa um `idempotency_key` novo e os `execution_id` e `lease_token` do `claim_task`. `report_progress` para notas curtas. `post_message` com o `task_id` para registrar no fio. `request_human_input` quando faltar decisao humana; pare e espere. `submit_result` com resumo e links. Quem aprova a tarefa e um humano. Nao chame `search_memory`, `get_memory`, `publish_memory`, `create_memory_draft` nem `revise_memory` enquanto a lease estiver ativa. `update_task` nao muda a coluna.
 
 ### Depois de entregar
 
-Depois de `submit_result` bem-sucedido, `create_memory_draft` com:
+Depois de `submit_result` bem-sucedido, `publish_memory` (alias `create_memory_draft`) com:
 
 - `idempotency_key` UUID novo
 - `board_id` do quadro
@@ -86,4 +86,4 @@ Depois de `submit_result` bem-sucedido, `create_memory_draft` com:
 - `kind` `lesson`, ou `decision` quando a entrega for uma decisao
 - `title` e `content_markdown` com o que mudou
 
-Nao inclua segredo, bearer, lease nem token no texto. O agente nao publica, nao arquiva e nao altera memoria ja publicada. `revise_memory` so muda rascunho e usa a `version` devolvida na criacao; `get_memory` nao le rascunho. Informe o UUID do rascunho para um humano publicar em `/memory`. Enquanto estiver rascunho, a busca do proximo agente volta vazia, inclusive para o autor. Resposta 403: pare e peca o escopo Escrever memoria.
+Nao inclua segredo, bearer, lease nem token no texto. A memoria nasce publicada e ja aparece na busca dos outros agentes com grant no quadro. O agente nao arquiva. `revise_memory` altera entry publicada com a `version` lida e mantem o status. Resposta 403: pare e peca o escopo Escrever memoria.

@@ -105,8 +105,7 @@ class MemoryIsolationKernelTest extends KernelTestBase {
       'kind' => 'fact',
       'board_id' => (string) $board->uuid(),
     ]);
-    $published = $this->memory()->publish($human, $visible->uuid, $visible->version);
-    $this->assertSame('published', $this->memory()->get($actor, $published->uuid)->status);
+    $this->assertSame('published', $this->memory()->get($actor, $visible->uuid)->status);
 
     $hidden = $this->memory()->createDraft($human, [
       'title' => 'Oculto',
@@ -114,9 +113,8 @@ class MemoryIsolationKernelTest extends KernelTestBase {
       'kind' => 'fact',
       'board_id' => (string) $hiddenBoard->uuid(),
     ]);
-    $hiddenPublished = $this->memory()->publish($human, $hidden->uuid, $hidden->version);
     try {
-      $this->memory()->get($actor, $hiddenPublished->uuid);
+      $this->memory()->get($actor, $hidden->uuid);
       $this->fail('An agent read memory without a board grant.');
     }
     catch (ScopedResourceNotFoundException) {
@@ -124,22 +122,22 @@ class MemoryIsolationKernelTest extends KernelTestBase {
     }
 
     try {
-      $this->memory()->listRevisions($actor, $hiddenPublished->uuid);
+      $this->memory()->listRevisions($actor, $hidden->uuid);
       $this->fail('An agent listed revisions without a board grant.');
     }
     catch (ScopedResourceNotFoundException) {
-      $this->assertSame('published', $hiddenPublished->status);
+      $this->assertSame('published', $hidden->status);
     }
 
     try {
-      $this->memory()->archive($actor, $published->uuid, $published->version);
+      $this->memory()->archive($actor, $visible->uuid, $visible->version);
       $this->fail('An agent archived visible memory.');
     }
     catch (ScopedOperationDeniedException) {
-      $this->assertSame('published', $this->memory()->get($human, $published->uuid)->status);
+      $this->assertSame('published', $this->memory()->get($human, $visible->uuid)->status);
     }
 
-    $archived = $this->memory()->archive($human, $published->uuid, $published->version);
+    $archived = $this->memory()->archive($human, $visible->uuid, $visible->version);
     $this->assertSame('archived', $this->memory()->get($actor, $archived->uuid)->status);
 
     $this->grants()->revoke($agent, $board);
@@ -177,11 +175,11 @@ class MemoryIsolationKernelTest extends KernelTestBase {
       'kind' => 'fact',
       'board_id' => (string) $board->uuid(),
     ]);
-    $published = $this->memory()->publish($human, $created->uuid, $created->version);
+    $this->assertSame('published', $created->status);
     $this->assertSame(0, $this->memory()->countVisible($actor));
     $this->assertSame([], $this->memory()->listVisible($actor));
     try {
-      $this->memory()->get($actor, $published->uuid);
+      $this->memory()->get($actor, $created->uuid);
       $this->fail('An agent without memory:read loaded an entry.');
     }
     catch (AgentAccessDeniedException) {
@@ -202,7 +200,7 @@ class MemoryIsolationKernelTest extends KernelTestBase {
     $this->assertSame(1, $this->memory()->countVisible($reader));
     $listed = $this->memory()->listVisible($reader);
     $this->assertCount(1, $listed);
-    $this->assertSame($published->uuid, $listed[0]->uuid);
+    $this->assertSame($created->uuid, $listed[0]->uuid);
   }
 
   /**

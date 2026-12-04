@@ -32,7 +32,7 @@ final class MemoryController extends ControllerBase {
   }
 
   /**
-   * Creates a memory draft.
+   * Creates a published memory entry.
    */
   public function createDraft(Request $request, string $workspace_id): JsonResponse {
     return $this->stored($this->memory->create($request, $workspace_id));
@@ -46,21 +46,14 @@ final class MemoryController extends ControllerBase {
   }
 
   /**
-   * Creates a new draft revision.
+   * Creates a new revision of a published entry.
    */
   public function revise(Request $request, string $workspace_id, string $memory_id): JsonResponse {
     return $this->stored($this->memory->revise($request, $workspace_id, $memory_id));
   }
 
   /**
-   * Publishes a draft.
-   */
-  public function publish(Request $request, string $workspace_id, string $memory_id): JsonResponse {
-    return $this->stored($this->memory->publish($request, $workspace_id, $memory_id));
-  }
-
-  /**
-   * Archives a draft or published entry.
+   * Archives a published entry.
    */
   public function archive(Request $request, string $workspace_id, string $memory_id): JsonResponse {
     return $this->stored($this->memory->archive($request, $workspace_id, $memory_id));

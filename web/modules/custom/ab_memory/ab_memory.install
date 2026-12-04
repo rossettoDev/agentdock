@@ -47,3 +47,23 @@ function ab_memory_update_11002(): string {
   $count = $index->rebuild();
   return $created . ' Indexed ' . $count . ' memory rows.';
 }
+
+/**
+ * Promotes legacy draft memories to published and rebuilds the search index.
+ *
+ * Run `drush updb` after deploying this change. Drafts become published so
+ * agents with memory:read can discover them immediately. Authorship,
+ * timestamps and revision history are preserved. Archived rows are untouched.
+ */
+function ab_memory_update_11003(): string {
+  $database = \Drupal::database();
+  $promoted = (int) $database->update('ab_memory_entry')
+    ->fields(['status' => 'published'])
+    ->condition('status', 'draft')
+    ->execute();
+  /** @var \Drupal\ab_memory\MemorySearchIndex $index */
+  $index = \Drupal::service(MemorySearchIndex::class);
+  $index->ensureFts();
+  $count = $index->rebuild();
+  return "Promoted {$promoted} draft memories to published. Indexed {$count} memory rows.";
+}

@@ -73,7 +73,8 @@ final class ToolGateway {
       'search_memory' => $this->searchMemory($arguments),
       'get_memory' => $this->one($arguments, 'memory_id', '/memory/'),
       'list_memory_revisions' => $this->memoryRevisions($arguments),
-      'create_memory_draft' => $this->createMemoryDraft($arguments),
+      'publish_memory' => $this->publishMemory($arguments),
+      'create_memory_draft' => $this->publishMemory($arguments),
       'revise_memory' => $this->reviseMemory($arguments),
       default => throw new ProtocolException(-32602, 'Unknown tool.'),
     };
@@ -99,7 +100,7 @@ final class ToolGateway {
     }
     if (array_key_exists('status', $arguments)) {
       $status = $this->text($arguments, 'status', 32, TRUE);
-      if (!in_array($status, ['draft', 'published', 'archived'], TRUE)) {
+      if (!in_array($status, ['published', 'archived'], TRUE)) {
         throw new ProtocolException(-32602, 'Invalid arguments.');
       }
       $query['status'] = $status;
@@ -128,7 +129,9 @@ final class ToolGateway {
   }
 
   /**
-   * Creates a draft. Authorship stays on the process credential.
+   * Publishes memory immediately. Authorship stays on the process credential.
+   *
+   * The create_memory_draft tool is a backwards-compatible alias of this path.
    *
    * @param array<string, mixed> $arguments
    *   Tool arguments.
@@ -136,7 +139,7 @@ final class ToolGateway {
    * @return array<string, mixed>
    *   MCP tool result.
    */
-  private function createMemoryDraft(array $arguments): array {
+  private function publishMemory(array $arguments): array {
     $this->only($arguments, [
       'idempotency_key',
       'title',
@@ -396,7 +399,7 @@ final class ToolGateway {
   }
 
   /**
-   * Revises a draft. Publishing stays on the human API.
+   * Revises a published memory entry.
    *
    * @param array<string, mixed> $arguments
    *   Tool arguments.

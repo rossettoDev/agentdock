@@ -10,9 +10,7 @@ use Drupal\ab_agent\AgentManager;
 use Drupal\ab_agent\AgentTokenManager;
 use Drupal\ab_agent\AgentTokenScope;
 use Drupal\ab_board\BoardManager;
-use Drupal\ab_core\Authorization\HumanActorContextFactory;
 use Drupal\ab_core\WorkspaceCreator;
-use Drupal\ab_memory\MemoryService;
 use Drupal\Core\Site\Settings;
 use Drupal\Tests\BrowserTestBase;
 
@@ -44,9 +42,9 @@ class McpMemoryAdapterHttpTest extends BrowserTestBase {
   }
 
   /**
-   * Agent A drafts via MCP; after human publish, agent B recovers it.
+   * Agent A publish_memory (or alias) creates published memory agent B can read.
    */
-  public function testAgentDraftIsRecoveredByPeerAfterPublish(): void {
+  public function testAgentPublishedMemoryIsVisibleToPeerImmediately(): void {
     $owner = $this->drupalCreateUser();
     $this->container->get('current_user')->setAccount($owner);
     $workspace = $this->container->get(WorkspaceCreator::class)->create($owner, 'Casa memória MCP', 'America/Sao_Paulo');
@@ -73,7 +71,7 @@ class McpMemoryAdapterHttpTest extends BrowserTestBase {
         'clientInfo' => ['name' => 'phpunit-a', 'version' => '0'],
       ]),
       $this->request(2, 'tools/call', [
-        'name' => 'create_memory_draft',
+        'name' => 'publish_memory',
         'arguments' => [
           'idempotency_key' => $key,
           'title' => 'Lição MCP-34 do agente A',
@@ -109,42 +107,12 @@ class McpMemoryAdapterHttpTest extends BrowserTestBase {
     $this->assertStringNotContainsString($tokenA->token, $created['stderr']);
     $createdReplies = $this->replies($created['stdout']);
     $this->assertFalse($createdReplies[2]['result']['isError']);
-    $draft = $createdReplies[2]['result']['structuredContent']['data'];
-    $memoryId = $draft['id'];
-    $this->assertSame('draft', $draft['status']);
-    $this->assertSame((string) $agentA->uuid(), $draft['revision']['author_id']);
+    $entry = $createdReplies[2]['result']['structuredContent']['data'];
+    $memoryId = $entry['id'];
+    $this->assertSame('published', $entry['status']);
+    $this->assertSame((string) $agentA->uuid(), $entry['revision']['author_id']);
 
-    $hidden = $this->talk($tokenB->token, $workspaceId, [
-      $this->request(1, 'initialize', [
-        'protocolVersion' => '2025-06-18',
-        'capabilities' => new \stdClass(),
-        'clientInfo' => ['name' => 'phpunit-b', 'version' => '0'],
-      ]),
-      $this->request(2, 'tools/call', [
-        'name' => 'get_memory',
-        'arguments' => ['memory_id' => $memoryId],
-      ]),
-      $this->request(3, 'tools/call', [
-        'name' => 'search_memory',
-        'arguments' => [
-          'q' => 'MCP-34',
-          'board_id' => $boardId,
-        ],
-      ]),
-    ]);
-    $this->assertSame(0, $hidden['exit'], $hidden['stderr']);
-    $hiddenReplies = $this->replies($hidden['stdout']);
-    $this->assertTrue($hiddenReplies[2]['result']['isError']);
-    $this->assertSame(404, $hiddenReplies[2]['result']['structuredContent']['status']);
-    $idsBefore = array_column($hiddenReplies[3]['result']['structuredContent']['data'] ?? [], 'memory_id');
-    $this->assertNotContains($memoryId, $idsBefore);
-
-    $this->container->get('current_user')->setAccount($owner);
-    $human = $this->container->get(HumanActorContextFactory::class)->create($workspace);
-    $published = $this->container->get(MemoryService::class)->publish($human, $memoryId, (int) $draft['version']);
-    $this->assertSame('published', $published->status);
-
-    $recovered = $this->talk($tokenB->token, $workspaceId, [
+    $peer = $this->talk($tokenB->token, $workspaceId, [
       $this->request(1, 'initialize', [
         'protocolVersion' => '2025-06-18',
         'capabilities' => new \stdClass(),
@@ -166,9 +134,9 @@ class McpMemoryAdapterHttpTest extends BrowserTestBase {
         'arguments' => ['memory_id' => $memoryId],
       ]),
     ]);
-    $this->assertSame(0, $recovered['exit'], $recovered['stderr']);
-    $this->assertStringNotContainsString($tokenB->token, $recovered['stderr']);
-    $found = $this->replies($recovered['stdout']);
+    $this->assertSame(0, $peer['exit'], $peer['stderr']);
+    $this->assertStringNotContainsString($tokenB->token, $peer['stderr']);
+    $found = $this->replies($peer['stdout']);
     $this->assertFalse($found[2]['result']['isError']);
     $this->assertContains($memoryId, array_column($found[2]['result']['structuredContent']['data'], 'memory_id'));
     $this->assertFalse($found[3]['result']['isError']);

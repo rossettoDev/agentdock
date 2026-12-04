@@ -318,16 +318,6 @@ ab_api.memory.revise:
     _access: 'TRUE'
     memory_id: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
-ab_api.memory.publish:
-  path: '/api/agent-board/v1/workspaces/{workspace_id}/memory/{memory_id}/publish'
-  defaults:
-    _controller: '\Drupal\ab_api\Controller\MemoryController::publish'
-  methods: [POST]
-  requirements:
-    # The controller returns 401 when the caller has no credential.
-    _access: 'TRUE'
-    memory_id: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-
 ab_api.memory.archive:
   path: '/api/agent-board/v1/workspaces/{workspace_id}/memory/{memory_id}/archive'
   defaults:

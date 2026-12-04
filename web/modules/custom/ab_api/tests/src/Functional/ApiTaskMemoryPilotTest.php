@@ -11,9 +11,7 @@ use Drupal\ab_agent\AgentTokenManager;
 use Drupal\ab_agent\AgentTokenScope;
 use Drupal\ab_board\BoardManager;
 use Drupal\ab_board\TaskManager;
-use Drupal\ab_core\Authorization\HumanActorContextFactory;
 use Drupal\ab_core\WorkspaceCreator;
-use Drupal\ab_memory\MemoryService;
 use Drupal\Core\Site\Settings;
 use Drupal\Tests\BrowserTestBase;
 use Symfony\Component\BrowserKit\Response;
@@ -46,7 +44,7 @@ class ApiTaskMemoryPilotTest extends BrowserTestBase {
   }
 
   /**
-   * Agent A drafts, human publishes, agent B reads task context without claim.
+   * Agent A publishes memory; agent B reads task context without claim.
    */
   public function testRelatedMemoriesOnTaskWithoutClaim(): void {
     $owner = $this->drupalCreateUser();
@@ -100,15 +98,11 @@ class ApiTaskMemoryPilotTest extends BrowserTestBase {
     ], JSON_THROW_ON_ERROR));
     $this->assertSame(201, $created['status']);
     $memoryId = $created['body']['data']['id'];
-    $version = (int) $created['body']['data']['version'];
-
-    $this->container->get('current_user')->setAccount($owner);
-    $human = $this->container->get(HumanActorContextFactory::class)->create($workspace);
-    $published = $this->container->get(MemoryService::class)->publish($human, $memoryId, $version);
-    $this->assertSame('published', $published->status);
-    $this->assertSame($taskId, $published->taskUuid);
-    $this->assertSame('task', $published->sourceType);
-    $this->assertSame($taskId, $published->sourceId);
+    $this->assertSame('published', $created['body']['data']['status']);
+    $revisionVersion = (int) $created['body']['data']['revision']['version'];
+    $this->assertSame($taskId, $created['body']['data']['task_id'] ?? NULL);
+    $this->assertSame('task', $created['body']['data']['source']['source_type'] ?? NULL);
+    $this->assertSame($taskId, $created['body']['data']['source']['source_id'] ?? NULL);
 
     $before = $this->executionCount($taskId);
     $this->assertSame(0, $before);
@@ -137,7 +131,7 @@ class ApiTaskMemoryPilotTest extends BrowserTestBase {
       }
     }
     $this->assertIsArray($match);
-    $this->assertSame($published->revisionVersion, $match['revision']);
+    $this->assertSame($revisionVersion, $match['revision']);
     $this->assertSame('task', $match['source']['source_type']);
     $this->assertSame($taskId, $match['source']['source_id']);
     $this->assertSame(0, $this->executionCount($taskId));
@@ -165,7 +159,7 @@ class ApiTaskMemoryPilotTest extends BrowserTestBase {
     $this->assertContains($memoryId, array_column($taskDoc['related_memories'] ?? [], 'memory_id'));
     $this->assertFalse($replies[3]['result']['isError']);
     $memoryDoc = $replies[3]['result']['structuredContent']['data'];
-    $this->assertSame($published->revisionVersion, $memoryDoc['revision']['version']);
+    $this->assertSame($revisionVersion, $memoryDoc['revision']['version']);
     $this->assertSame('task', $memoryDoc['source']['source_type']);
     $this->assertSame($taskId, $memoryDoc['source']['source_id']);
     $this->assertSame(0, $this->executionCount($taskId));

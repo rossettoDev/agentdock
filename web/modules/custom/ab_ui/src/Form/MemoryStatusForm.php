@@ -18,10 +18,10 @@ use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
 
 /**
- * Publishes or archives one memory entry. Human review only.
+ * Archives one published memory entry. Humans with write only.
  *
  * The version is the one rendered for this editor. Agents do not get
- * these buttons. Each successful action records a memory.* event.
+ * these buttons. Each successful action records a memory.archived event.
  */
 final class MemoryStatusForm extends FormBase {
 
@@ -47,13 +47,16 @@ final class MemoryStatusForm extends FormBase {
     if (!$workspace instanceof Workspace) {
       return $form;
     }
-    if (!$this->scope->allows($this->currentUser(), $workspace, WorkspacePermission::REVIEW)) {
+    if (!$this->scope->allows($this->currentUser(), $workspace, WorkspacePermission::WRITE)) {
       return $form;
     }
     try {
       $record = $this->memory->get($this->actors->create($workspace), $uuid);
     }
     catch (ScopedResourceNotFoundException | ScopedOperationDeniedException) {
+      return $form;
+    }
+    if ($record->status !== 'published') {
       return $form;
     }
     $form['#id'] = 'ab-ui-memory-status-' . $uuid;
@@ -66,24 +69,13 @@ final class MemoryStatusForm extends FormBase {
       '#default_value' => (string) $record->version,
     ];
     $form['actions'] = ['#type' => 'actions'];
-    if ($record->status === 'draft') {
-      $form['actions']['publish'] = [
-        '#type' => 'submit',
-        '#value' => $this->t('Publicar'),
-        '#name' => 'memory_publish',
-        '#memory_op' => 'publish',
-        '#attributes' => ['class' => ['ab-button']],
-      ];
-    }
-    if (in_array($record->status, ['draft', 'published'], TRUE)) {
-      $form['actions']['archive'] = [
-        '#type' => 'submit',
-        '#value' => $this->t('Arquivar'),
-        '#name' => 'memory_archive',
-        '#memory_op' => 'archive',
-        '#attributes' => ['class' => ['ab-button']],
-      ];
-    }
+    $form['actions']['archive'] = [
+      '#type' => 'submit',
+      '#value' => $this->t('Arquivar'),
+      '#name' => 'memory_archive',
+      '#memory_op' => 'archive',
+      '#attributes' => ['class' => ['ab-button']],
+    ];
     return $form;
   }
 
@@ -98,17 +90,10 @@ final class MemoryStatusForm extends FormBase {
     }
     $uuid = (string) $form_state->getValue('memory_uuid');
     $version = (int) $form_state->getValue('version');
-    $operation = $this->operation($form_state);
     $actor = $this->actors->create($workspace);
     try {
-      if ($operation === 'publish') {
-        $this->memory->publish($actor, $uuid, $version);
-        $this->messenger()->addStatus($this->t('Memória publicada.'));
-      }
-      elseif ($operation === 'archive') {
-        $this->memory->archive($actor, $uuid, $version);
-        $this->messenger()->addStatus($this->t('Memória arquivada.'));
-      }
+      $this->memory->archive($actor, $uuid, $version);
+      $this->messenger()->addStatus($this->t('Memória arquivada.'));
     }
     catch (MemoryVersionConflictException) {
       $this->messenger()->addError($this->t('A memória foi alterada. Recarregue e tente de novo.'));
@@ -131,17 +116,6 @@ final class MemoryStatusForm extends FormBase {
       return;
     }
     $form_state->setRedirect('ab_ui.memory_view', ['uuid' => $uuid]);
-  }
-
-  /**
-   * Returns the status operation chosen by the pressed button.
-   */
-  private function operation(FormStateInterface $form_state): string {
-    $trigger = $form_state->getTriggeringElement();
-    if (is_array($trigger) && isset($trigger['#memory_op'])) {
-      return (string) $trigger['#memory_op'];
-    }
-    return '';
   }
 
 }

@@ -224,8 +224,7 @@ class TaskDetailUiTest extends BrowserTestBase {
       'source_type' => 'task',
       'source_id' => (string) $task->uuid(),
     ]);
-    $published = $memory->publish($human, $draft->uuid, $draft->version);
-    $this->assertSame('published', $published->status);
+    $this->assertSame('published', $draft->status);
     $before = (int) $this->container->get('database')->query(
       'SELECT COUNT(*) FROM {ab_execution} e INNER JOIN {ab_task} t ON t.id = e.task WHERE t.uuid = :uuid',
       [':uuid' => (string) $task->uuid()],

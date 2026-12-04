@@ -41,3 +41,58 @@ function ab_communication_update_11002(): string {
 function ab_communication_update_11003(): string {
   return CommunicationSchema::installSignals();
 }
+
+/**
+ * Repairs inverted message.created and indexes threads by insertion id.
+ *
+ * Long agent requests stamped created with getRequestTime() (request start),
+ * so a reply inserted after its parent could carry an earlier created and
+ * appear before the parent when lists sorted by created. This walk makes
+ * created non-decreasing with id inside each thread, then adds the
+ * (thread_id, id) index used by insertion-order reads.
+ */
+function ab_communication_update_11004(): string {
+  $database = \Drupal::database();
+  $schema = $database->schema();
+  $repaired = 0;
+  $threads = $database->query('SELECT DISTINCT thread_id FROM {ab_message} ORDER BY thread_id');
+  foreach ($threads as $thread) {
+    if (!is_object($thread)) {
+      continue;
+    }
+    $threadId = (int) $thread->thread_id;
+    $floor = 0;
+    $messages = $database->query(
+      'SELECT id, created FROM {ab_message} WHERE thread_id = :thread ORDER BY id ASC',
+      [':thread' => $threadId],
+    );
+    foreach ($messages as $message) {
+      if (!is_object($message)) {
+        continue;
+      }
+      $id = (int) $message->id;
+      $created = (int) $message->created;
+      if ($created < $floor) {
+        $database->update('ab_message')
+          ->fields(['created' => $floor])
+          ->condition('id', $id)
+          ->execute();
+        $repaired++;
+      }
+      else {
+        $floor = $created;
+      }
+    }
+  }
+  if (!$schema->indexExists('ab_message', 'thread_insertion')) {
+    $schema->addIndex(
+      'ab_message',
+      'thread_insertion',
+      ['thread_id', 'id'],
+      CommunicationSchema::messageTable(),
+    );
+  }
+  return (string) t('Repaired @count inverted message timestamps and ensured thread_insertion index.', [
+    '@count' => $repaired,
+  ]);
+}

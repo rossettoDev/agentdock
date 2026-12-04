@@ -7,10 +7,13 @@ namespace Drupal\Tests\ab_communication\Kernel;
 use Drupal\ab_agent\AgentAccessDeniedException;
 use Drupal\ab_agent\AgentGrantManager;
 use Drupal\ab_agent\AgentManager;
+use Drupal\ab_agent\AgentOperationGate;
 use Drupal\ab_agent\AgentTokenManager;
 use Drupal\ab_agent\AgentTokenScope;
 use Drupal\ab_agent\ClaimedTask;
+use Drupal\ab_agent\ExecutionWriter;
 use Drupal\ab_agent\TaskClaim;
+use Drupal\ab_agent\WebhookDeliveryService;
 use Drupal\ab_board\BoardManager;
 use Drupal\ab_board\Entity\Board;
 use Drupal\ab_board\Entity\Task;
@@ -18,6 +21,7 @@ use Drupal\ab_board\TaskManager;
 use Drupal\ab_communication\MessagePage;
 use Drupal\ab_communication\MessageRejectedException;
 use Drupal\ab_communication\MessageService;
+use Drupal\ab_communication\NotificationService;
 use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Authorization\HumanActorContextFactory;
 use Drupal\ab_core\Authorization\ScopedOperationDeniedException;
@@ -27,6 +31,11 @@ use Drupal\ab_core\Entity\Workspace;
 use Drupal\ab_core\MembershipManager;
 use Drupal\ab_core\WorkspaceCreator;
 use Drupal\ab_event\EventStoreInterface;
+use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Uuid\UuidInterface;
+use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\user\Entity\User;
 use Drupal\user\UserInterface;
@@ -343,6 +352,201 @@ class MessageKernelTest extends KernelTestBase {
   }
 
   /**
+   * Created uses wall clock at insert and never precedes parent or prior row.
+   *
+   * Reproduces the production inversion: a long agent request keeps a stale
+   * getRequestTime() while getCurrentTime() has moved past a newer human post.
+   */
+  public function testCreatedIsMonotonicWithInsertAndReply(): void {
+    [$ada, $workspace, $board, , $holder] = $this->agentFixture('mono');
+    $clock = new MessageSplitClock(1_700_000_000, 1_700_000_000);
+    $messages = $this->messageServiceWithClock($clock);
+
+    $task = $this->readyTask($board, 'Ordem');
+    $this->setCurrentUser($ada);
+    $human = $this->human($ada, $workspace);
+
+    // Agent request "started" four minutes earlier than the human post.
+    $clock->setRequestTime(1_700_000_000);
+    $clock->setCurrentTime(1_700_000_240);
+    $parent = $messages->post(
+      $human,
+      'task',
+      (string) $task->uuid(),
+      'comment',
+      'Pergunta do humano',
+    );
+    $parentRow = $this->row($parent->messageUuid);
+    $this->assertSame(1_700_000_240, (int) $parentRow['created']);
+
+    // Same long-lived agent request still reports the old request start.
+    $clock->setRequestTime(1_700_000_000);
+    $clock->setCurrentTime(1_700_000_250);
+    $reply = $messages->post(
+      $holder,
+      'task',
+      (string) $task->uuid(),
+      'comment',
+      'Resposta do agente',
+      $parent->messageUuid,
+    );
+    $replyRow = $this->row($reply->messageUuid);
+    $this->assertGreaterThanOrEqual((int) $parentRow['created'], (int) $replyRow['created']);
+    $this->assertGreaterThan((int) $parentRow['id'], (int) $replyRow['id']);
+    $this->assertSame(1_700_000_250, (int) $replyRow['created']);
+    $this->assertSame((int) $parentRow['id'], (int) $replyRow['reply_to']);
+
+    // Wall clock behind the parent still clamps to parent.created.
+    $clock->setRequestTime(1_700_000_000);
+    $clock->setCurrentTime(1_700_000_100);
+    $second = $messages->post(
+      $holder,
+      'task',
+      (string) $task->uuid(),
+      'comment',
+      'Segunda resposta',
+      $parent->messageUuid,
+    );
+    $secondRow = $this->row($second->messageUuid);
+    $this->assertSame((int) $replyRow['created'], (int) $secondRow['created']);
+  }
+
+  /**
+   * Thread pages and cursors follow insertion id, not created.
+   */
+  public function testThreadOrdersByInsertionId(): void {
+    [$ada, $workspace, $board] = $this->fixture('id-order');
+    $this->setCurrentUser($ada);
+    $human = $this->human($ada, $workspace);
+    $first = $this->messages()->post($human, 'board', (string) $board->uuid(), 'comment', 'Uma');
+    $second = $this->messages()->post($human, 'board', (string) $board->uuid(), 'comment', 'Duas');
+    $third = $this->messages()->post($human, 'board', (string) $board->uuid(), 'comment', 'Tres');
+
+    // Invert created relative to id to prove listing ignores created.
+    $database = $this->container->get('database');
+    $database->update('ab_message')
+      ->fields(['created' => 9_000])
+      ->condition('uuid', $first->messageUuid)
+      ->execute();
+    $database->update('ab_message')
+      ->fields(['created' => 1_000])
+      ->condition('uuid', $second->messageUuid)
+      ->execute();
+    $database->update('ab_message')
+      ->fields(['created' => 5_000])
+      ->condition('uuid', $third->messageUuid)
+      ->execute();
+
+    $page = $this->messages()->read($human, $first->threadUuid, NULL, 2);
+    $this->assertCount(2, $page->messages);
+    $this->assertSame('Duas', $page->messages[0]->body);
+    $this->assertSame('Tres', $page->messages[1]->body);
+    $this->assertNotNull($page->cursor);
+    $this->assertMatchesRegularExpression('/^\d+\.\d+$/', $page->cursor);
+
+    $older = $this->messages()->read($human, $first->threadUuid, $page->cursor, 2);
+    $this->assertCount(1, $older->messages);
+    $this->assertSame('Uma', $older->messages[0]->body);
+    $this->assertNull($older->cursor);
+  }
+
+  /**
+   * Mention webhooks run after commit and never roll the message back.
+   */
+  public function testWebhookDeliveredAfterCommit(): void {
+    [$ada, $workspace, $board, $agent] = $this->agentFixture('hook-after');
+    $agent->set('webhook_enabled', TRUE);
+    $agent->set('webhook_url', 'https://example.com/webhook');
+    $agent->set('webhook_secret', 'test-secret-' . bin2hex(random_bytes(16)));
+    $agent->save();
+
+    $observed = new \ArrayObject(['calls' => 0]);
+    $service = new class (
+      $this->container->get('database'),
+      $this->container->get('entity_type.manager'),
+      $this->container->get(EventStoreInterface::class),
+      $this->container->get(AgentOperationGate::class),
+      $this->container->get('uuid'),
+      $this->container->get('datetime.time'),
+      $this->container->get('cache_tags.invalidator'),
+      $this->container->get(ExecutionWriter::class),
+      $this->container->get(NotificationService::class),
+      $this->container->get(WebhookDeliveryService::class),
+      $observed,
+    ) extends MessageService {
+
+      /**
+       * Counts deliver attempts.
+       */
+      private readonly \ArrayObject $observed;
+
+      public function __construct(
+        Connection $database,
+        EntityTypeManagerInterface $entityTypeManager,
+        EventStoreInterface $events,
+        AgentOperationGate $gate,
+        UuidInterface $uuid,
+        TimeInterface $time,
+        CacheTagsInvalidatorInterface $cacheTagsInvalidator,
+        ExecutionWriter $leases,
+        NotificationService $notifications,
+        WebhookDeliveryService $webhooks,
+        \ArrayObject $observed,
+      ) {
+        parent::__construct(
+          $database,
+          $entityTypeManager,
+          $events,
+          $gate,
+          $uuid,
+          $time,
+          $cacheTagsInvalidator,
+          $leases,
+          $notifications,
+          $webhooks,
+        );
+        $this->observed = $observed;
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      protected function deliverOutboundMentions(mixed ...$args): void {
+        $this->observed['calls'] = (int) $this->observed['calls'] + 1;
+        // Failure after commit must not undo the stored message.
+        throw new \RuntimeException('webhook boom');
+      }
+
+    };
+
+    $this->setCurrentUser($ada);
+    $human = $this->human($ada, $workspace);
+    try {
+      $service->post(
+        $human,
+        'board',
+        (string) $board->uuid(),
+        'comment',
+        'Hey @Revisor',
+        NULL,
+        NULL,
+        [
+          [
+            'type' => ActorContext::TYPE_AGENT,
+            'id' => (string) $agent->uuid(),
+          ],
+        ],
+      );
+      $this->fail('Webhook failure was swallowed.');
+    }
+    catch (\RuntimeException $exception) {
+      $this->assertSame('webhook boom', $exception->getMessage());
+    }
+    $this->assertSame(1, $observed['calls']);
+    $this->assertSame(1, $this->messageCountByBody('Hey @Revisor'));
+  }
+
+  /**
    * Tests webhook delivery on message with mention (PostgreSQL compatibility).
    *
    * Verifies that:
@@ -602,6 +806,24 @@ class MessageKernelTest extends KernelTestBase {
   }
 
   /**
+   * Builds MessageService with an explicit clock.
+   */
+  private function messageServiceWithClock(TimeInterface $clock): MessageService {
+    return new MessageService(
+      $this->container->get('database'),
+      $this->container->get('entity_type.manager'),
+      $this->container->get(EventStoreInterface::class),
+      $this->container->get(AgentOperationGate::class),
+      $this->container->get('uuid'),
+      $clock,
+      $this->container->get('cache_tags.invalidator'),
+      $this->container->get(ExecutionWriter::class),
+      $this->container->get(NotificationService::class),
+      $this->container->get(WebhookDeliveryService::class),
+    );
+  }
+
+  /**
    * Loads the workspace creator.
    */
   private function creator(): WorkspaceCreator {
@@ -669,6 +891,60 @@ class MessageKernelTest extends KernelTestBase {
    */
   private function setCurrentUser(UserInterface $user): void {
     $this->container->get('current_user')->setAccount($user);
+  }
+
+}
+
+/**
+ * Clock with independent request-start and wall-clock times.
+ */
+final class MessageSplitClock implements TimeInterface {
+
+  public function __construct(
+    private int $request,
+    private int $current,
+  ) {}
+
+  /**
+   * Sets the request-start time.
+   */
+  public function setRequestTime(int $timestamp): void {
+    $this->request = $timestamp;
+  }
+
+  /**
+   * Sets the wall-clock time.
+   */
+  public function setCurrentTime(int $timestamp): void {
+    $this->current = $timestamp;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getRequestTime() {
+    return $this->request;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getRequestMicroTime() {
+    return (float) $this->request;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getCurrentTime() {
+    return $this->current;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getCurrentMicroTime() {
+    return (float) $this->current;
   }
 
 }

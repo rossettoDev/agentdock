@@ -724,6 +724,21 @@ body:has(.admin-toolbar-control-bar) {
   --ab-admin-bar: 49px;
 }
 
+@media (min-width: 64rem) {
+  html body {
+    --admin-toolbar-sidebar-width: calc(3.5 * var(--admin-toolbar-rem));
+  }
+
+  html[data-admin-toolbar="expanded"] body {
+    --admin-toolbar-sidebar-width: calc(16.5 * var(--admin-toolbar-rem));
+  }
+
+  html:not([data-admin-toolbar="expanded"]) :is(#extra-specificity-hack, [data-drupal-admin-styles]).admin-toolbar .admin-toolbar__content,
+  html:not([data-admin-toolbar="expanded"]) :is(#extra-specificity-hack, [data-drupal-admin-styles]).admin-toolbar .admin-toolbar__footer {
+    padding-inline: var(--admin-toolbar-space-8);
+  }
+}
+
 .breadcrumb {
   margin: 0;
   padding: var(--ab-space-3) var(--ab-space-5) 0;

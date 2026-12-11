@@ -10,7 +10,7 @@ dependencies:
     - node.type.wiki
   module:
     - path
-    - text
+    - text_with_summary
 id: node.wiki.default
 targetEntityType: node
 bundle: wiki

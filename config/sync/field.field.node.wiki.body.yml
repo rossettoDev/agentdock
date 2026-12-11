@@ -4,9 +4,11 @@ status: true
 dependencies:
   config:
     - field.storage.node.body
+    - filter.format.basic_html
+    - filter.format.full_html
     - node.type.wiki
   module:
-    - text
+    - text_with_summary
 id: node.wiki.body
 field_name: body
 entity_type: node

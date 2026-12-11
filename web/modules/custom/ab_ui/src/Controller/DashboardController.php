@@ -10,6 +10,7 @@ use Drupal\ab_core\Authorization\WorkspacePermission;
 use Drupal\ab_core\Entity\Workspace;
 use Drupal\ab_ui\DashboardReader;
 use Drupal\ab_ui\WorkspaceContext;
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\DependencyInjection\AutowireTrait;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\Core\Session\AccountInterface;
@@ -26,11 +27,26 @@ final class DashboardController implements ContainerInjectionInterface {
   use AutowireTrait;
   use StringTranslationTrait;
 
+  /**
+   * Colors for the six stored task statuses.
+   *
+   * The chart reads these same counts. It does not draw a rate.
+   */
+  private const STATUS_COLORS = [
+    'backlog' => '#64748b',
+    'ready' => '#38bdf8',
+    'in_progress' => '#a78bfa',
+    'in_review' => '#f8ca36',
+    'done' => '#12c98a',
+    'cancelled' => '#f04b64',
+  ];
+
   public function __construct(
     private readonly DashboardReader $reader,
     private readonly WorkspaceContext $context,
     private readonly MembershipScope $scope,
     private readonly AccountInterface $currentUser,
+    private readonly TimeInterface $time,
   ) {}
 
   /**
@@ -54,6 +70,9 @@ final class DashboardController implements ContainerInjectionInterface {
         '#threads' => [],
         '#events' => [],
         '#empty' => (string) $this->t('Nenhum workspace selecionado.'),
+        '#greeting' => '',
+        '#today_label' => '',
+        '#status_total' => 0,
         '#cache' => $this->cacheMeta(NULL),
       ];
     }
@@ -73,6 +92,9 @@ final class DashboardController implements ContainerInjectionInterface {
         '#threads' => [],
         '#events' => [],
         '#empty' => (string) $this->t('Nenhum workspace selecionado.'),
+        '#greeting' => '',
+        '#today_label' => '',
+        '#status_total' => 0,
         '#cache' => $this->cacheMeta(NULL),
       ];
     }
@@ -88,6 +110,12 @@ final class DashboardController implements ContainerInjectionInterface {
       '#threads' => $this->threadLinks($data['threads'], $workspace),
       '#events' => $this->eventLines($data['events'], $workspace),
       '#empty' => '',
+      '#greeting' => $this->greeting($workspace),
+      '#today_label' => $this->todayLabel($workspace),
+      '#status_total' => array_sum($data['statuses']),
+      '#attached' => [
+        'library' => ['ab_ui/dashboard'],
+      ],
       '#cache' => $this->cacheMeta($workspace),
     ];
   }
@@ -99,7 +127,7 @@ final class DashboardController implements ContainerInjectionInterface {
    *   Counts from the reader.
    *
    * @return list<array<string, mixed>>
-   *   Label, value, url and note.
+   *   Label, value, url, note and tone.
    */
   private function cards(array $data): array {
     $boards = $data['boards'];
@@ -118,24 +146,28 @@ final class DashboardController implements ContainerInjectionInterface {
         'value' => (string) count($boards),
         'url' => Url::fromRoute('ab_ui.boards')->toString(),
         'note' => (string) $this->t('Quadros não arquivados.'),
+        'tone' => 'boards',
       ],
       [
         'label' => (string) $this->t('Hoje'),
         'value' => (string) $data['today'],
         'url' => $todayUrl,
         'note' => (string) $this->t('Em andamento, ou prazo até o fim do dia.'),
+        'tone' => 'today',
       ],
       [
         'label' => (string) $this->t('Atrasadas'),
         'value' => (string) $data['overdue'],
         'url' => $todayUrl,
         'note' => (string) $this->t('Prazo anterior a hoje, ainda não concluída.'),
+        'tone' => 'overdue',
       ],
       [
         'label' => (string) $this->t('Em revisão'),
         'value' => (string) $data['review'],
         'url' => $tasksUrl,
         'note' => (string) $this->t('Aguardando aprovação humana.'),
+        'tone' => 'review',
       ],
       [
         'label' => (string) $this->t('Em execução'),
@@ -144,6 +176,7 @@ final class DashboardController implements ContainerInjectionInterface {
           'query' => ['work' => 'running'],
         ])->toString(),
         'note' => (string) $this->t('Agentes com execução em andamento.'),
+        'tone' => 'running',
       ],
       [
         'label' => (string) $this->t('Aguardando informação'),
@@ -152,12 +185,14 @@ final class DashboardController implements ContainerInjectionInterface {
           'query' => ['work' => 'waiting'],
         ])->toString(),
         'note' => (string) $this->t('Agentes parados em um pedido.'),
+        'tone' => 'waiting',
       ],
       [
         'label' => (string) $this->t('Não lidas'),
         'value' => (string) $data['unread'],
         'url' => Url::fromRoute('ab_ui.notifications')->toString(),
         'note' => (string) $this->t('Notificações suas neste workspace.'),
+        'tone' => 'unread',
       ],
     ];
   }
@@ -168,8 +203,8 @@ final class DashboardController implements ContainerInjectionInterface {
    * @param array<string, int> $counts
    *   Counts keyed by status.
    *
-   * @return list<array{label: string, value: string}>
-   *   Portuguese label and count.
+   * @return list<array{key: string, label: string, value: string, color: string}>
+   *   Key, Portuguese label, count and chart color.
    */
   private function statuses(array $counts): array {
     $labels = [
@@ -183,8 +218,10 @@ final class DashboardController implements ContainerInjectionInterface {
     $items = [];
     foreach ($labels as $status => $label) {
       $items[] = [
+        'key' => $status,
         'label' => $label,
         'value' => (string) ($counts[$status] ?? 0),
+        'color' => self::STATUS_COLORS[$status],
       ];
     }
     return $items;
@@ -211,6 +248,7 @@ final class DashboardController implements ContainerInjectionInterface {
         'today' => (string) $board['today'],
         'overdue' => (string) $board['overdue'],
         'review' => (string) $board['review'],
+        'counts' => $this->statusVector(is_array($board['statuses']) ? $board['statuses'] : []),
       ];
     }
     return $items;
@@ -330,6 +368,11 @@ final class DashboardController implements ContainerInjectionInterface {
       'input.requested' => (string) $this->t('Pedido de informação'),
       'input.answered' => (string) $this->t('Pedido respondido'),
       'execution.interrupted' => (string) $this->t('Execução interrompida'),
+      'memory.created' => (string) $this->t('Memória criada'),
+      'memory.revised' => (string) $this->t('Memória revisada'),
+      'memory.archived' => (string) $this->t('Memória arquivada'),
+      'memory.published' => (string) $this->t('Memória publicada'),
+      'memory.linked' => (string) $this->t('Memória ligada'),
       default => $type,
     };
   }
@@ -341,14 +384,91 @@ final class DashboardController implements ContainerInjectionInterface {
     if ($timestamp <= 0) {
       return '';
     }
-    $timezone = $workspace->get('timezone')->getString();
+    return (new \DateTimeImmutable('@' . $timestamp))
+      ->setTimezone($this->zone($workspace))
+      ->format('d/m/Y H:i');
+  }
+
+  /**
+   * Greets the signed-in person in the workspace timezone.
+   */
+  private function greeting(Workspace $workspace): string {
+    $hour = (int) $this->moment($workspace)->format('G');
+    $name = (string) $this->currentUser->getDisplayName();
+    if ($hour < 12) {
+      return (string) $this->t('Bom dia, @name', ['@name' => $name]);
+    }
+    if ($hour < 18) {
+      return (string) $this->t('Boa tarde, @name', ['@name' => $name]);
+    }
+    return (string) $this->t('Boa noite, @name', ['@name' => $name]);
+  }
+
+  /**
+   * Formats today's date in Portuguese, without a rate or a clock.
+   */
+  private function todayLabel(Workspace $workspace): string {
+    $moment = $this->moment($workspace);
+    if (!class_exists(\IntlDateFormatter::class)) {
+      return $moment->format('d/m/Y');
+    }
     try {
-      $zone = new \DateTimeZone($timezone === '' ? 'America/Sao_Paulo' : $timezone);
+      $formatter = new \IntlDateFormatter(
+        'pt_BR',
+        \IntlDateFormatter::FULL,
+        \IntlDateFormatter::NONE,
+        $moment->getTimezone(),
+        \IntlDateFormatter::GREGORIAN,
+        "EEEE, d 'de' MMMM 'de' y",
+      );
+      $formatted = $formatter->format($moment);
     }
     catch (\Exception) {
-      $zone = new \DateTimeZone('America/Sao_Paulo');
+      return $moment->format('d/m/Y');
     }
-    return (new \DateTimeImmutable('@' . $timestamp))->setTimezone($zone)->format('d/m/Y H:i');
+    if (!is_string($formatted) || $formatted === '') {
+      return $moment->format('d/m/Y');
+    }
+    $first = mb_substr($formatted, 0, 1);
+    return mb_strtoupper($first) . mb_substr($formatted, 1);
+  }
+
+  /**
+   * Returns the request time in the workspace timezone.
+   */
+  private function moment(Workspace $workspace): \DateTimeImmutable {
+    return (new \DateTimeImmutable('@' . $this->time->getRequestTime()))
+      ->setTimezone($this->zone($workspace));
+  }
+
+  /**
+   * Resolves the workspace timezone, falling back to São Paulo.
+   */
+  private function zone(Workspace $workspace): \DateTimeZone {
+    $timezone = $workspace->get('timezone')->getString();
+    try {
+      return new \DateTimeZone($timezone === '' ? 'America/Sao_Paulo' : $timezone);
+    }
+    catch (\Exception) {
+      return new \DateTimeZone('America/Sao_Paulo');
+    }
+  }
+
+  /**
+   * Fills every stored status, including the ones the query omitted.
+   *
+   * @param array<string, int|string> $counts
+   *   Partial counts from one board.
+   *
+   * @return array<string, int>
+   *   The six statuses.
+   */
+  private function statusVector(array $counts): array {
+    $vector = [];
+    foreach (array_keys(self::STATUS_COLORS) as $status) {
+      $vector[$status] = (int) ($counts[$status] ?? 0);
+    }
+    return $vector;
   }
 
   /**
@@ -360,6 +480,9 @@ final class DashboardController implements ContainerInjectionInterface {
 
   /**
    * Cache metadata for the dashboard.
+   *
+   * The greeting date is rebuilt within the hour. Stored counts still
+   * drop as soon as their tags change.
    *
    * @return array<string, mixed>
    *   Render cache metadata.
@@ -376,6 +499,7 @@ final class DashboardController implements ContainerInjectionInterface {
     return [
       'contexts' => ['user', 'ab_memberships', 'ab_workspace'],
       'tags' => $tags,
+      'max-age' => 3600,
     ];
   }
 

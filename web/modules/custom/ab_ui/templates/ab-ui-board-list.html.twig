@@ -4,31 +4,70 @@
  * Lists boards of the workspace selected in the session.
  */
 #}
-<div class="ab-board-list">
+<div class="ab-board-list"{% if items %} data-ab-board-list{% endif %}>
   {% if workspace_label %}
-    <p class="ab-workspace-current">{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
+    <header class="ab-board-list__hero">
+      <div>
+        <h1>{{ 'Meus boards'|t }}</h1>
+        <p class="ab-workspace-current">{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
+      </div>
+      {% if add_url %}
+        <a class="ab-button" href="{{ add_url }}">{{ 'Criar board'|t }}</a>
+      {% endif %}
+    </header>
   {% else %}
     <p class="ab-workspace-current">{{ 'Nenhum workspace selecionado.'|t }}</p>
   {% endif %}
 
-  {% if add_url %}
-    <p>
-      <a class="ab-button" href="{{ add_url }}">{{ 'Criar board'|t }}</a>
-    </p>
-  {% endif %}
-
   {% if items %}
-    <ul class="ab-board-items">
+    <div class="ab-board-list__tools">
+      <div class="ab-board-tabs" role="group" aria-label="{{ 'Filtrar boards'|t }}">
+        <button type="button" data-ab-board-filter="all" aria-pressed="true">{{ 'Todos (@count)'|t({'@count': items|length}) }}</button>
+        <button type="button" data-ab-board-filter="active" aria-pressed="false">{{ 'Ativos (@count)'|t({'@count': active_count}) }}</button>
+        <button type="button" data-ab-board-filter="archived" aria-pressed="false">{{ 'Arquivados (@count)'|t({'@count': archived_count}) }}</button>
+      </div>
+      <label class="ab-visually-hidden" for="ab-board-search">{{ 'Buscar boards'|t }}</label>
+      <input id="ab-board-search" class="ab-board-list__search" type="search" data-ab-board-search placeholder="{{ 'Buscar boards'|t }}">
+      <label class="ab-visually-hidden" for="ab-board-sort">{{ 'Ordenar boards'|t }}</label>
+      <select id="ab-board-sort" class="ab-board-list__sort" data-ab-board-sort>
+        <option value="name">{{ 'Ordenar por: Nome'|t }}</option>
+        <option value="changed">{{ 'Ordenar por: Atualização'|t }}</option>
+      </select>
+    </div>
+
+    <ul class="ab-board-items" data-ab-board-items>
       {% for item in items %}
-        <li class="ab-card">
-          <a href="{{ item.url }}">{{ item.label }}</a>
-          {% if item.archived %}
-            <span class="ab-board-archived">({{ 'Arquivado'|t }})</span>
+        <li class="ab-board-card ab-board-card--tone-{{ item.tone }}{% if item.archived %} is-archived{% endif %}" data-ab-board data-archived="{{ item.archived ? '1' : '0' }}" data-name="{{ item.label }}" data-changed="{{ item.changed }}" data-search="{{ item.label }} {{ item.description }}">
+          <div class="ab-board-card__top">
+            <span class="ab-board-card__mark" aria-hidden="true">{{ item.mark }}</span>
+            {% if item.archived %}
+              <span class="ab-board-card__badge is-archived">{{ 'Arquivado'|t }}</span>
+            {% else %}
+              <span class="ab-board-card__badge">{{ 'Ativo'|t }}</span>
+            {% endif %}
+          </div>
+          <a class="ab-board-card__title" href="{{ item.url }}">{{ item.label }}</a>
+          {% if item.show_description %}
+            <p class="ab-board-card__description">{{ item.description }}</p>
+          {% elseif not item.description %}
+            <p class="ab-board-card__description">{{ 'Sem descrição.'|t }}</p>
           {% endif %}
+          <p class="ab-board-card__meta">
+            <span>{{ item.tasks_label }}</span>
+            {% if item.updated_label %}<span>{{ item.updated_label }}</span>{% endif %}
+          </p>
         </li>
       {% endfor %}
     </ul>
+    <p class="ab-board-list__empty" data-ab-board-empty hidden>{{ 'Nenhum board nesse filtro.'|t }}</p>
+    <p class="ab-board-list__count" data-ab-board-count data-one="{{ 'Mostrando 1 board'|t }}" data-many="{{ 'Mostrando @count boards'|t }}">
+      {% if items|length == 1 %}
+        {{ 'Mostrando 1 board'|t }}
+      {% else %}
+        {{ 'Mostrando @count boards'|t({'@count': items|length}) }}
+      {% endif %}
+    </p>
   {% elseif workspace_label %}
-    <p>{{ 'Nenhum board neste workspace.'|t }}</p>
+    <p class="ab-board-list__empty">{{ 'Nenhum board neste workspace.'|t }}</p>
   {% endif %}
 </div>

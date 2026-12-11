@@ -114,6 +114,10 @@ class DashboardUiTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Nenhuma conversa neste workspace.');
     $this->assertSession()->pageTextNotContains('online');
     $this->assertSession()->pageTextNotContains('%');
+    $this->assertSession()->elementExists('css', '.ab-kpi__value');
+    $this->assertSession()->elementExists('css', '[data-ab-chart="status"]');
+    $donut = $this->assertSession()->elementExists('css', '.ab-donut__total strong');
+    $this->assertSame('4', $donut->getText());
     $this->assertSession()->linkExists('Novo board');
     $today_link = $this->assertSession()->elementExists('named', ['link', 'Hoje: 2']);
     $this->assertStringContainsString('today=1', (string) $today_link->getAttribute('href'));
@@ -121,6 +125,7 @@ class DashboardUiTest extends BrowserTestBase {
     $running = $this->assertSession()->elementExists('named', ['link', 'Em execução']);
     $this->assertStringContainsString('work=running', (string) $running->getAttribute('href'));
     $page = $this->getSession()->getPage()->getContent();
+    $this->assertStringContainsString('chart.umd.min.js', $page);
     $this->assertSame(1, substr_count($page, 'data-ab-sync-root'));
     $this->assertStringContainsString('data-ab-sync="messages"', $page);
     $this->assertStringContainsString('data-ab-sync="notifications"', $page);

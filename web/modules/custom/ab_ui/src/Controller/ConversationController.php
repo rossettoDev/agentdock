@@ -77,10 +77,14 @@ final class ConversationController implements ContainerInjectionInterface {
         '#workspace_label' => NULL,
         '#items' => [],
         '#empty' => (string) $this->t('Nenhum workspace selecionado.'),
+        '#task_count' => 0,
+        '#board_count' => 0,
         '#cache' => $this->cacheMeta(NULL),
       ];
     }
     $items = [];
+    $task_count = 0;
+    $board_count = 0;
     try {
       $threads = $this->messages->listThreads($this->actors->create($workspace));
     }
@@ -89,9 +93,26 @@ final class ConversationController implements ContainerInjectionInterface {
     }
     foreach ($threads as $thread) {
       $task = $thread->taskUuid !== NULL;
+      if ($task) {
+        $task_count++;
+      }
+      else {
+        $board_count++;
+      }
+      $label = $task ? $thread->taskLabel : $thread->boardLabel;
+      if ($task) {
+        $kind = (string) $this->t('Tarefa');
+      }
+      else {
+        $kind = (string) $this->t('Quadro');
+      }
       $items[] = [
-        'label' => $task ? $thread->taskLabel : $thread->boardLabel,
-        'kind' => $task ? (string) $this->t('Tarefa') : (string) $this->t('Quadro'),
+        'label' => $label,
+        'kind' => $kind,
+        'scope' => $task ? 'task' : 'board',
+        'board' => $thread->boardLabel,
+        'mark' => mb_strtoupper(mb_substr($label, 0, 1)),
+        'tone' => count($items) % 6,
         'when' => $this->formatWhen($workspace, $thread->created),
         'url' => Url::fromRoute('ab_ui.conversation', [
           'uuid' => $thread->threadUuid,
@@ -107,7 +128,12 @@ final class ConversationController implements ContainerInjectionInterface {
       '#theme' => 'ab_ui_conversation_list',
       '#workspace_label' => (string) $workspace->label(),
       '#items' => $items,
+      '#task_count' => $task_count,
+      '#board_count' => $board_count,
       '#empty' => (string) $this->t('Nenhuma conversa neste workspace.'),
+      '#attached' => [
+        'library' => ['ab_ui/conversation_list'],
+      ],
       '#cache' => $this->cacheMeta($workspace),
     ];
   }

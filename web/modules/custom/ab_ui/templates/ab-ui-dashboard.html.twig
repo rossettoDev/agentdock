@@ -4,110 +4,214 @@
  * Workspace dashboard built from stored counts.
  */
 #}
+{% macro icon(tone) %}
+  {% set paths = {
+    'boards': 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+    'today': 'M8 3v3 M16 3v3 M4 8h16 M6 5h12a1 1 0 0 1 1 1v13H5V6a1 1 0 0 1 1-1z',
+    'overdue': 'M12 4l8 15H4z M12 10v4 M12 17h.01',
+    'review': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 12l3 3 5-6',
+    'running': 'M9 6v12l10-6z',
+    'waiting': 'M5 6h14v9H8l-3 3z',
+    'unread': 'M6 9a6 6 0 0 1 12 0c0 6 2 6 2 8H4c0-2 2-2 2-8 M10 20a2 2 0 0 0 4 0'
+  } %}
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="{{ paths[tone]|default(paths.boards) }}"/></svg>
+{% endmacro %}
+{% import _self as dash %}
 <div class="ab-dashboard">
   {% if workspace_label %}
-    <p>{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
-  {% else %}
-    <p>{{ empty }}</p>
-  {% endif %}
+    <header class="ab-dashboard__hero">
+      <div>
+        {% if greeting %}
+          <h1>{{ greeting }}</h1>
+        {% endif %}
+        <p>{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
+      </div>
+      {% if today_label %}
+        <p class="ab-dashboard__date">{{ today_label }}</p>
+      {% endif %}
+    </header>
 
-  {% if workspace_label %}
     <div data-ab-sync="tasks" data-ab-sync-root>
       <ul class="ab-dashboard-cards">
         {% for card in cards %}
-          <li>
-            <a href="{{ card.url }}">{{ card.label }}</a>
-            <p class="ab-dashboard-value">{{ card.value }}</p>
-            <p>{{ card.note }}</p>
+          <li class="ab-kpi ab-kpi--{{ card.tone }}">
+            <div class="ab-kpi__top">
+              <span class="ab-kpi__icon" aria-hidden="true">{{ dash.icon(card.tone) }}</span>
+              <p class="ab-kpi__value">{{ card.value }}</p>
+            </div>
+            <a class="ab-kpi__label" href="{{ card.url }}">{{ card.label }}</a>
+            <p class="ab-kpi__note">{{ card.note }}</p>
           </li>
         {% endfor %}
       </ul>
 
-      <section>
-        <h2>{{ 'Tarefas por status'|t }}</h2>
-        <ul class="ab-dashboard-status">
-          {% for item in statuses %}
-            <li>{{ item.label }}: {{ item.value }}</li>
-          {% endfor %}
-        </ul>
-      </section>
+      <div class="ab-dashboard__grid">
+        <section class="ab-panel" data-ab-chart-panel="boards">
+          <header class="ab-panel__head">
+            <h2>{{ 'Meus boards'|t }}</h2>
+            <a href="{{ path('ab_ui.boards') }}">{{ 'Ver quadros'|t }}</a>
+          </header>
+          {% if boards %}
+            <div class="ab-board-scroll">
+              <table class="ab-board-table">
+                <caption class="ab-visually-hidden">{{ 'Contagens por quadro'|t }}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{{ 'Quadro'|t }}</th>
+                    <th scope="col">{{ 'Tarefas'|t }}</th>
+                    <th scope="col">{{ 'Hoje'|t }}</th>
+                    <th scope="col">{{ 'Atrasadas'|t }}</th>
+                    <th scope="col">{{ 'Em revisão'|t }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for board in boards %}
+                    <tr
+                      data-board-name="{{ board.name }}"
+                      data-backlog="{{ board.counts.backlog }}"
+                      data-ready="{{ board.counts.ready }}"
+                      data-in-progress="{{ board.counts.in_progress }}"
+                      data-in-review="{{ board.counts.in_review }}"
+                      data-done="{{ board.counts.done }}"
+                      data-cancelled="{{ board.counts.cancelled }}">
+                      <td><a href="{{ board.url }}">{{ board.name }}</a></td>
+                      <td>{{ board.tasks }}</td>
+                      <td><a href="{{ board.today_url }}">{{ 'Hoje: @count'|t({'@count': board.today}) }}</a></td>
+                      <td>{{ 'Atrasadas: @count'|t({'@count': board.overdue}) }}</td>
+                      <td>{{ 'Em revisão: @count'|t({'@count': board.review}) }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% if boards|length > 1 %}
+              <div class="ab-board-chart">
+                <h3>{{ 'Tarefas por quadro'|t }}</h3>
+                <div class="ab-board-chart__canvas">
+                  <canvas data-ab-chart="boards" aria-hidden="true"></canvas>
+                </div>
+              </div>
+            {% endif %}
+          {% else %}
+            <p class="ab-panel__empty">{{ 'Nenhum board neste workspace.'|t }}</p>
+          {% endif %}
+        </section>
 
-      <section>
-        <h2>{{ 'Meus boards'|t }}</h2>
-        {% if boards %}
-          <ul class="ab-dashboard-boards">
-            {% for board in boards %}
+        <section class="ab-panel" data-ab-chart-panel="status">
+          <header class="ab-panel__head">
+            <h2>{{ 'Tarefas por status'|t }}</h2>
+          </header>
+          <div class="ab-donut{% if status_total == 0 %} is-empty{% endif %}">
+            {% if status_total > 0 %}
+              <canvas data-ab-chart="status" aria-hidden="true"></canvas>
+            {% endif %}
+            <p class="ab-donut__total">
+              <strong>{{ status_total }}</strong>
+              <span>{{ 'Total'|t }}</span>
+            </p>
+          </div>
+          <ul class="ab-dashboard-status" data-ab-chart-source>
+            {% for item in statuses %}
+              <li data-key="{{ item.key }}" data-value="{{ item.value }}" data-label="{{ item.label }}" data-color="{{ item.color }}" style="--ab-swatch: {{ item.color }}">
+                <span class="ab-swatch" aria-hidden="true"></span>
+                <span>{{ item.label }}: {{ item.value }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      </div>
+
+      <div class="ab-dashboard__split">
+        <section class="ab-panel">
+          <header class="ab-panel__head">
+            <h2>{{ 'Precisam de atenção'|t }}</h2>
+          </header>
+          {% if reviews or overdue or requests %}
+            <ul class="ab-attention">
+              {% for item in reviews %}
+                <li class="ab-attention__item ab-attention__item--review">
+                  <div class="ab-attention__row">
+                    <a href="{{ item.url }}">{{ item.label }}</a>
+                    <span class="ab-attention__tag">{{ 'Em revisão'|t }}</span>
+                  </div>
+                </li>
+              {% endfor %}
+              {% for item in overdue %}
+                <li class="ab-attention__item ab-attention__item--overdue">
+                  <div class="ab-attention__row">
+                    <a href="{{ item.url }}">{{ item.label }}</a>
+                    <span class="ab-attention__tag">{{ 'Atrasada'|t }}</span>
+                  </div>
+                </li>
+              {% endfor %}
+              {% for item in requests %}
+                <li class="ab-attention__item ab-attention__item--request">
+                  <div class="ab-attention__row">
+                    <a href="{{ item.url }}">{{ item.label }}</a>
+                    <span class="ab-attention__tag">{{ 'Pedido pendente'|t }}</span>
+                  </div>
+                  {% if item.excerpt %}<p>{{ item.excerpt }}</p>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="ab-panel__empty">{{ 'Nada aguardando uma pessoa.'|t }}</p>
+          {% endif %}
+        </section>
+
+        <section class="ab-panel">
+          <header class="ab-panel__head">
+            <h2>{{ 'Atividade recente'|t }}</h2>
+          </header>
+          {% if events %}
+            <ul class="ab-activity">
+              {% for event in events %}
+                <li>
+                  <p>{{ event.label }}</p>
+                  {% if event.when %}<time>{{ event.when }}</time>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="ab-panel__empty">{{ 'Nenhuma atividade recente.'|t }}</p>
+          {% endif %}
+        </section>
+      </div>
+    </div>
+
+    <div class="ab-dashboard__split">
+      <section class="ab-panel" data-ab-sync="messages">
+        <header class="ab-panel__head">
+          <h2>{{ 'Conversas'|t }}</h2>
+          <a href="{{ path('ab_ui.conversations') }}">{{ 'Ver conversas'|t }}</a>
+        </header>
+        {% if threads %}
+          <ul class="ab-feed">
+            {% for thread in threads %}
               <li>
-                <a href="{{ board.url }}">{{ board.name }}</a>
-                <p>{{ 'Tarefas: @count'|t({'@count': board.tasks}) }}</p>
-                <p><a href="{{ board.today_url }}">{{ 'Hoje: @count'|t({'@count': board.today}) }}</a></p>
-                <p>{{ 'Atrasadas: @count'|t({'@count': board.overdue}) }}</p>
-                <p>{{ 'Em revisão: @count'|t({'@count': board.review}) }}</p>
+                <a href="{{ thread.url }}">{{ thread.label }}</a>
+                <p class="ab-feed__meta">{{ thread.kind }} {% if thread.when %}<time>{{ thread.when }}</time>{% endif %}</p>
+                {% if thread.excerpt %}<p>{{ thread.excerpt }}</p>{% endif %}
               </li>
             {% endfor %}
           </ul>
         {% else %}
-          <p>{{ 'Nenhum board neste workspace.'|t }}</p>
+          <p class="ab-panel__empty">{{ 'Nenhuma conversa neste workspace.'|t }}</p>
         {% endif %}
       </section>
 
-      <section>
-        <h2>{{ 'Precisam de atenção'|t }}</h2>
-        {% if reviews or overdue or requests %}
-          <ul>
-            {% for item in reviews %}
-              <li><a href="{{ item.url }}">{{ item.label }}</a> {{ 'Em revisão'|t }}</li>
-            {% endfor %}
-            {% for item in overdue %}
-              <li><a href="{{ item.url }}">{{ item.label }}</a> {{ 'Atrasada'|t }}</li>
-            {% endfor %}
-            {% for item in requests %}
-              <li>
-                <a href="{{ item.url }}">{{ item.label }}</a>
-                {{ 'Pedido pendente'|t }}
-                {% if item.excerpt %}<p>{{ item.excerpt }}</p>{% endif %}
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p>{{ 'Nada aguardando uma pessoa.'|t }}</p>
-        {% endif %}
-      </section>
-
-      <section>
-        <h2>{{ 'Atividade recente'|t }}</h2>
-        {% if events %}
-          <ul>
-            {% for event in events %}
-              <li>{{ event.label }} {% if event.when %}<time>{{ event.when }}</time>{% endif %}</li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p>{{ 'Nenhuma atividade recente.'|t }}</p>
+      <section class="ab-panel" data-ab-sync="notifications">
+        <header class="ab-panel__head">
+          <h2>{{ 'Notificações'|t }}</h2>
+        </header>
+        {% if cards[6] is defined %}
+          <p class="ab-kpi__value">{{ cards[6].value }}</p>
+          <p><a href="{{ cards[6].url }}">{{ 'Não lidas: @count'|t({'@count': cards[6].value}) }}</a></p>
+          <p class="ab-kpi__note">{{ cards[6].note }}</p>
         {% endif %}
       </section>
     </div>
-
-    <section data-ab-sync="messages">
-      <h2>{{ 'Conversas'|t }}</h2>
-      {% if threads %}
-        <ul>
-          {% for thread in threads %}
-            <li>
-              <a href="{{ thread.url }}">{{ thread.label }}</a>
-              <p>{{ thread.kind }} {% if thread.when %}<time>{{ thread.when }}</time>{% endif %}</p>
-              {% if thread.excerpt %}<p>{{ thread.excerpt }}</p>{% endif %}
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p>{{ 'Nenhuma conversa neste workspace.'|t }}</p>
-      {% endif %}
-    </section>
-
-    <section data-ab-sync="notifications">
-      <h2>{{ 'Notificações'|t }}</h2>
-      <p><a href="{{ cards[6].url }}">{{ 'Não lidas: @count'|t({'@count': cards[6].value}) }}</a></p>
-    </section>
+  {% else %}
+    <p class="ab-dashboard__empty">{{ empty }}</p>
   {% endif %}
 </div>

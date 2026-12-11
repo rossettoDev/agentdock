@@ -38,7 +38,17 @@ final class StdioServer {
     private readonly ToolGateway $gateway,
     private mixed $input,
     private mixed $output,
-  ) {}
+  ) {
+    // Cursor hands this process a socket. PHP then applies
+    // default_socket_timeout (60s) to fgets, and a quiet minute looks
+    // like a closed client. Wait past that instead of exiting.
+    if (is_resource($this->input)) {
+      stream_set_timeout($this->input, 86400);
+    }
+    if (is_resource($this->output)) {
+      stream_set_write_buffer($this->output, 0);
+    }
+  }
 
   /**
    * Serves until the client closes the input.
@@ -195,6 +205,13 @@ final class StdioServer {
     while (is_resource($this->input) && !feof($this->input)) {
       $chunk = fgets($this->input, 8192);
       if ($chunk === FALSE) {
+        if (feof($this->input)) {
+          break;
+        }
+        $meta = stream_get_meta_data($this->input);
+        if (!empty($meta['timed_out'])) {
+          continue;
+        }
         break;
       }
       $line .= $chunk;
@@ -270,7 +287,11 @@ final class StdioServer {
     if (!is_string($encoded) || !is_resource($this->output)) {
       throw new \RuntimeException('The response could not be written.');
     }
-    fwrite($this->output, $encoded . "\n");
+    $written = fwrite($this->output, $encoded . "\n");
+    if ($written === FALSE) {
+      throw new \RuntimeException('The response could not be written.');
+    }
+    fflush($this->output);
   }
 
 }

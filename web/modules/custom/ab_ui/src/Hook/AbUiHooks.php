@@ -77,6 +77,8 @@ final class AbUiHooks {
           'workspace_label' => NULL,
           'add_url' => '',
           'items' => [],
+          'active_count' => 0,
+          'archived_count' => 0,
         ],
       ],
       'ab_ui_board_view' => [
@@ -236,6 +238,9 @@ final class AbUiHooks {
           'threads' => [],
           'events' => [],
           'empty' => '',
+          'greeting' => '',
+          'today_label' => '',
+          'status_total' => 0,
         ],
       ],
       'ab_ui_conversation_list' => [
@@ -243,6 +248,8 @@ final class AbUiHooks {
           'workspace_label' => NULL,
           'items' => [],
           'empty' => '',
+          'task_count' => 0,
+          'board_count' => 0,
         ],
       ],
       'ab_ui_conversation' => [

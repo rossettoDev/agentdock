@@ -4,31 +4,66 @@
  * Lists board and task conversations of the selected workspace.
  */
 #}
-<div class="ab-conversation-list">
+<div class="ab-conversation-list"{% if items %} data-ab-conversation-list{% endif %}>
   {% if workspace_label %}
-    <p>{{ workspace_label }}</p>
+    <header class="ab-conversation-list__hero">
+      <h1>{{ 'Conversas'|t }}</h1>
+      <p>{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
+    </header>
   {% endif %}
+
   {% if items %}
-    <ul class="ab-conversations">
+    <div class="ab-conversation-list__tools">
+      <div class="ab-conversation-tabs" role="group" aria-label="{{ 'Filtrar conversas'|t }}">
+        <button type="button" data-ab-conversation-filter="all" aria-pressed="true">{{ 'Todas (@count)'|t({'@count': items|length}) }}</button>
+        <button type="button" data-ab-conversation-filter="task" aria-pressed="false">{{ 'Tarefas (@count)'|t({'@count': task_count}) }}</button>
+        <button type="button" data-ab-conversation-filter="board" aria-pressed="false">{{ 'Quadros (@count)'|t({'@count': board_count}) }}</button>
+      </div>
+      <label class="ab-visually-hidden" for="ab-conversation-search">{{ 'Buscar conversas'|t }}</label>
+      <input id="ab-conversation-search" class="ab-conversation-list__search" type="search" data-ab-conversation-search placeholder="{{ 'Buscar conversas'|t }}">
+      <label class="ab-visually-hidden" for="ab-conversation-sort">{{ 'Ordenar conversas'|t }}</label>
+      <select id="ab-conversation-sort" class="ab-conversation-list__sort" data-ab-conversation-sort>
+        <option value="recent">{{ 'Ordenar por: Recentes'|t }}</option>
+        <option value="name">{{ 'Ordenar por: Nome'|t }}</option>
+      </select>
+    </div>
+
+    <ul class="ab-conversations" data-ab-conversation-items>
       {% for item in items %}
-        <li class="ab-conversation-item">
-          <a href="{{ item.url }}">{{ item.label }}</a>
-          <p>
-            <span class="ab-conversation-kind">{{ item.kind }}</span>
-            {% if item.when %}
-              <time>{{ item.when }}</time>
+        <li class="ab-conversation-card ab-conversation-card--tone-{{ item.tone }} ab-conversation-card--{{ item.scope }}" data-ab-conversation data-kind="{{ item.scope }}" data-name="{{ item.label }}" data-order="{{ loop.index0 }}" data-search="{{ item.label }} {{ item.board }} {{ item.excerpt }}">
+          <span class="ab-conversation-card__mark" aria-hidden="true">{{ item.mark }}</span>
+          <div class="ab-conversation-card__body">
+            <div class="ab-conversation-card__row">
+              <a class="ab-conversation-card__title" href="{{ item.url }}">{{ item.label }}</a>
+              {% if item.when %}
+                <time>{{ item.when }}</time>
+              {% endif %}
+            </div>
+            <div class="ab-conversation-card__meta">
+              <p class="ab-conversation-card__kind">{{ item.kind }}</p>
+              {% if item.scope == 'task' and item.board %}
+                <p class="ab-conversation-card__board">{{ item.board }}</p>
+              {% endif %}
+              {% if item.context_url %}
+                <a class="ab-conversation-card__context" href="{{ item.context_url }}">{{ item.context_label }}</a>
+              {% endif %}
+            </div>
+            {% if item.excerpt %}
+              <p class="ab-conversation-card__excerpt">{{ item.excerpt }}</p>
             {% endif %}
-          </p>
-          {% if item.excerpt %}
-            <p>{{ item.excerpt }}</p>
-          {% endif %}
-          {% if item.context_url %}
-            <a href="{{ item.context_url }}">{{ item.context_label }}</a>
-          {% endif %}
+          </div>
         </li>
       {% endfor %}
     </ul>
+    <p class="ab-conversation-list__empty" data-ab-conversation-empty hidden>{{ 'Nenhuma conversa nesse filtro.'|t }}</p>
+    <p class="ab-conversation-list__count" data-ab-conversation-count data-one="{{ 'Mostrando 1 conversa'|t }}" data-many="{{ 'Mostrando @count conversas'|t }}">
+      {%- if items|length == 1 -%}
+        {{ 'Mostrando 1 conversa'|t }}
+      {%- else -%}
+        {{ 'Mostrando @count conversas'|t({'@count': items|length}) }}
+      {%- endif -%}
+    </p>
   {% else %}
-    <p>{{ empty }}</p>
+    <p class="ab-conversation-list__empty">{{ empty }}</p>
   {% endif %}
 </div>

@@ -23,3 +23,37 @@ sync:
     - core/drupal
     - core/drupalSettings
     - core/once
+
+chartjs:
+  remote: https://github.com/chartjs/Chart.js
+  version: '4.4.7'
+  license:
+    name: MIT
+    url: https://github.com/chartjs/Chart.js/blob/master/LICENSE.md
+    gpl-compatible: true
+  js:
+    js/vendor/chart.umd.min.js:
+      minified: true
+      preprocess: false
+
+dashboard:
+  js:
+    js/dashboard.js: {}
+  dependencies:
+    - core/drupal
+    - core/once
+    - ab_ui/chartjs
+
+board_list:
+  js:
+    js/board-list.js: {}
+  dependencies:
+    - core/drupal
+    - core/once
+
+conversation_list:
+  js:
+    js/conversation-list.js: {}
+  dependencies:
+    - core/drupal
+    - core/once

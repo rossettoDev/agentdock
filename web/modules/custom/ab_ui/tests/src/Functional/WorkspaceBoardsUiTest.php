@@ -62,6 +62,9 @@ class WorkspaceBoardsUiTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Board criado.');
     $this->assertSession()->pageTextContains('Workspace atual: Casa Ada');
     $this->assertSession()->pageTextContains('Quadro Ada');
+    $this->assertSession()->pageTextContains('Texto Ada');
+    $this->assertSession()->pageTextContains('0 tarefas');
+    $this->assertSession()->pageTextContains('Ativo');
     $ada_board = $this->boardByName('Quadro Ada');
 
     $this->drupalLogin($grace);

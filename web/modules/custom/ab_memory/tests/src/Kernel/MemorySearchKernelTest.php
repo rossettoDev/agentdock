@@ -108,6 +108,83 @@ class MemorySearchKernelTest extends KernelTestBase {
   }
 
   /**
+   * Locks the F2-US-38/T01 lexical baseline, including measured misses.
+   *
+   * Misses are gaps of the simple dictionary (accent and inflection), not
+   * the relevance the hybrid search will be asked to improve.
+   */
+  public function testLexicalBaselineDataset(): void {
+    [$owner, $workspace, $board] = $this->fixture('Baseline');
+    $human = $this->human($owner, $workspace);
+    $boardId = (string) $board->uuid();
+    $corpus = [
+      'lease' => [
+        'Renovação de lease',
+        'Renovar a lease a cada trinta segundos com heartbeat contínuo.',
+      ],
+      'arquivo' => [
+        'Arquivamento de memória',
+        'Arquivar tira a memória da busca padrão e conserva o histórico.',
+      ],
+      'marca' => [
+        'Cor da marca',
+        'Escolhemos azul no piloto.',
+      ],
+      'direta' => [
+        'Publicação direta',
+        'A memória nasce publicada. Não há rascunho nem aprovação humana.',
+      ],
+      'indice' => [
+        'Índice lexical',
+        'A busca usa tsvector com o dicionário simple e ranqueia por ts_rank.',
+      ],
+    ];
+    $entries = [];
+    foreach ($corpus as $key => [$title, $markdown]) {
+      $entries[$key] = $this->memory()->createDraft($human, [
+        'title' => $title,
+        'content_markdown' => $markdown,
+        'kind' => 'lesson',
+        'board_id' => $boardId,
+      ]);
+    }
+    $cases = [
+      ['lease heartbeat', 'lease', TRUE],
+      ['renovar', 'lease', TRUE],
+      ['renovacao', 'lease', FALSE],
+      ['renovação', 'lease', TRUE],
+      ['arquivar', 'arquivo', TRUE],
+      ['arquivada', 'arquivo', FALSE],
+      ['azul', 'marca', TRUE],
+      ['rascunho', 'direta', TRUE],
+      ['aprovação humana', 'direta', TRUE],
+      ['publicada', 'direta', TRUE],
+      ['publicado', 'direta', FALSE],
+      ['publicação', 'direta', TRUE],
+      ['semântica', NULL, FALSE],
+      ['pulsação', 'lease', FALSE],
+      ['tsvector', 'indice', TRUE],
+      ['dicionario', 'indice', FALSE],
+      ['dicionário', 'indice', TRUE],
+    ];
+    foreach ($cases as [$query, $gold, $expected]) {
+      $found = $this->memory()->listVisible($human, ['q' => $query], 10);
+      $ids = array_map(static fn ($row): string => $row->uuid, $found);
+      if ($gold === NULL) {
+        $this->assertSame([], $ids, $query);
+        continue;
+      }
+      $uuid = $entries[$gold]->uuid;
+      if ($expected) {
+        $this->assertSame($uuid, $ids[0] ?? '', $query);
+      }
+      else {
+        $this->assertNotContains($uuid, $ids, $query);
+      }
+    }
+  }
+
+  /**
    * Archived rows leave the default search; reindex restores published only.
    */
   public function testArchivedHiddenAndReindexRestoresProjection(): void {

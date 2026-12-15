@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\ab_memory;
 
 use Drupal\ab_core\Authorization\ActorContext;
+use Drupal\ab_core\Authorization\ScopedResourceNotFoundException;
+use Drupal\Core\Database\Connection;
 
 /**
  * Exports published memory as Markdown plus a JSON manifest.
@@ -31,6 +33,7 @@ final class MemoryExport {
 
   public function __construct(
     private readonly MemoryService $memory,
+    private readonly Connection $database,
   ) {}
 
   /**
@@ -69,6 +72,82 @@ final class MemoryExport {
       'entries' => $entries,
       'files' => $files,
     ];
+  }
+
+  /**
+   * Restores a compatible bundle without duplicating an existing hash.
+   *
+   * @param \Drupal\ab_core\Authorization\ActorContext $actor
+   *   Actor restoring the bundle.
+   * @param array<string, mixed> $bundle
+   *   Manifest plus Markdown files.
+   *
+   * @return array{created: int, kept: int}
+   *   How many entries were written and how many already existed.
+   */
+  public function restore(ActorContext $actor, array $bundle): array {
+    $this->assertCompatible($bundle);
+    if (($bundle['workspace_id'] ?? NULL) !== $actor->workspaceId) {
+      throw new ScopedResourceNotFoundException();
+    }
+    $created = 0;
+    $kept = 0;
+    foreach ($bundle['entries'] as $entry) {
+      if (!is_array($entry)) {
+        throw new \InvalidArgumentException('Memory export entry is invalid.');
+      }
+      if ($this->alreadyStored($actor, $entry)) {
+        $kept++;
+        continue;
+      }
+      $path = (string) $entry['path'];
+      $input = [
+        'uuid' => (string) $entry['id'],
+        'title' => (string) $entry['title'],
+        'content_markdown' => (string) $bundle['files'][$path],
+        'kind' => (string) $entry['kind'],
+        'source_type' => (string) $entry['source_type'],
+      ];
+      if (is_string($entry['board_id'] ?? NULL) && $entry['board_id'] !== '') {
+        $input['board_id'] = $entry['board_id'];
+      }
+      if (is_string($entry['task_id'] ?? NULL) && $entry['task_id'] !== '') {
+        $input['task_id'] = $entry['task_id'];
+      }
+      if (is_string($entry['source_id'] ?? NULL) && $entry['source_id'] !== '') {
+        $input['source_id'] = $entry['source_id'];
+      }
+      $this->memory->createDraft($actor, $input);
+      $created++;
+    }
+    return ['created' => $created, 'kept' => $kept];
+  }
+
+  /**
+   * True when this workspace already has the same text on the same board.
+   *
+   * @param \Drupal\ab_core\Authorization\ActorContext $actor
+   *   Actor whose workspace is searched.
+   * @param array<string, mixed> $entry
+   *   Manifest entry.
+   */
+  private function alreadyStored(ActorContext $actor, array $entry): bool {
+    $query = $this->database->select('ab_memory_entry', 'e');
+    $query->join('ab_memory_revision', 'r', 'r.id = e.current_revision_id');
+    $query->join('ab_workspace', 'w', 'w.id = e.workspace');
+    $query->leftJoin('ab_board', 'b', 'b.id = e.board_id');
+    $query->fields('e', ['uuid']);
+    $query->condition('w.uuid', $actor->workspaceId);
+    $query->condition('r.content_hash', (string) $entry['content_sha256']);
+    $board = $entry['board_id'] ?? NULL;
+    if (is_string($board) && $board !== '') {
+      $query->condition('b.uuid', $board);
+    }
+    else {
+      $query->isNull('e.board_id');
+    }
+    $query->range(0, 1);
+    return $query->execute()->fetchField() !== FALSE;
   }
 
   /**

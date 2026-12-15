@@ -21,6 +21,7 @@ function ab_memory_schema(): array {
   $schema['ab_memory_link'] = MemorySchema::linkTable();
   $schema['ab_memory_search_index'] = MemorySchema::searchIndexTable();
   $schema['ab_memory_embedding'] = MemorySchema::embeddingTable();
+  $schema['ab_memory_handoff'] = MemorySchema::handoffTable();
   return $schema;
 }
 
@@ -71,7 +72,14 @@ function ab_memory_update_11003(): string {
 }
 
 /**
- * Adds the local embedding projection. Search stays lexical until enabled.
+ * Adds the session handoff table.
+ */
+function ab_memory_update_11005(): string {
+  return MemorySchema::install();
+}
+
+/**
+ * Embeds published and archived memory.
  */
 function ab_memory_update_11004(): string {
   $created = MemorySchema::install();

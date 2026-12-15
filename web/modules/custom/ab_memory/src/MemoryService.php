@@ -97,7 +97,7 @@ class MemoryService {
         $this->lockBoard((int) $board->id());
       }
       $now = $this->time->getRequestTime();
-      $entryUuid = $this->uuid->generate();
+      $entryUuid = $this->restoredUuid($input) ?? $this->uuid->generate();
       $entryId = (int) $this->database->insert('ab_memory_entry')
         ->fields([
           'uuid' => $entryUuid,
@@ -924,6 +924,23 @@ class MemoryService {
         throw new \InvalidArgumentException(sprintf('%s cannot be set on memory input.', $forbidden));
       }
     }
+  }
+
+  /**
+   * Reuses the export id when a restore asks for it.
+   *
+   * @param array<string, mixed> $input
+   *   Create input.
+   */
+  private function restoredUuid(array $input): ?string {
+    $uuid = $input['uuid'] ?? NULL;
+    if (!is_string($uuid) || $uuid === '') {
+      return NULL;
+    }
+    if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $uuid) !== 1) {
+      throw new \InvalidArgumentException('Memory id must be a lowercase UUID.');
+    }
+    return $uuid;
   }
 
   /**

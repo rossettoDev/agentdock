@@ -551,7 +551,110 @@ final class MemorySchema {
   }
 
   /**
-   * Creates every memory table when missing.
+   * Schema for one open or accepted session handoff.
+   *
+   * @return array<string, mixed>
+   *   A hook_schema table definition.
+   */
+  public static function handoffTable(): array {
+    return [
+      'description' => 'One handoff for an agent session, distinct from a task lease.',
+      'fields' => [
+        'id' => [
+          'description' => 'Primary identifier.',
+          'type' => 'serial',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+          'size' => 'big',
+        ],
+        'uuid' => [
+          'description' => 'Public identifier.',
+          'type' => 'varchar',
+          'length' => 128,
+          'not null' => TRUE,
+        ],
+        'workspace' => [
+          'description' => 'Workspace that owns the handoff.',
+          'type' => 'int',
+          'size' => 'big',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+        'session_id' => [
+          'description' => 'Session UUID. Not an execution or a lease.',
+          'type' => 'varchar',
+          'length' => 36,
+          'not null' => TRUE,
+        ],
+        'status' => [
+          'description' => 'open or accepted.',
+          'type' => 'varchar',
+          'length' => 16,
+          'not null' => TRUE,
+        ],
+        'summary' => [
+          'description' => 'Summarized state. No lease token.',
+          'type' => 'text',
+          'size' => 'big',
+          'not null' => TRUE,
+        ],
+        'memory_ids' => [
+          'description' => 'JSON list of published memory UUIDs.',
+          'type' => 'text',
+          'size' => 'big',
+          'not null' => TRUE,
+        ],
+        'owner_type' => [
+          'description' => 'Actor type that opened the handoff.',
+          'type' => 'varchar',
+          'length' => 16,
+          'not null' => TRUE,
+        ],
+        'owner_id' => [
+          'description' => 'Actor id that opened the handoff.',
+          'type' => 'varchar',
+          'length' => 128,
+          'not null' => TRUE,
+        ],
+        'accepted_type' => [
+          'description' => 'Actor type that accepted the handoff.',
+          'type' => 'varchar',
+          'length' => 16,
+          'not null' => FALSE,
+        ],
+        'accepted_id' => [
+          'description' => 'Actor id that accepted the handoff.',
+          'type' => 'varchar',
+          'length' => 128,
+          'not null' => FALSE,
+        ],
+        'created' => [
+          'description' => 'UTC unix time.',
+          'type' => 'int',
+          'size' => 'big',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+        'changed' => [
+          'description' => 'UTC unix time.',
+          'type' => 'int',
+          'size' => 'big',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+      ],
+      'primary key' => ['id'],
+      'unique keys' => [
+        'uuid' => ['uuid'],
+      ],
+      'indexes' => [
+        'session_status' => ['workspace', 'session_id', 'status'],
+      ],
+    ];
+  }
+
+  /**
+   * Creates any missing memory tables.
    */
   public static function install(): string {
     $schema = \Drupal::database()->schema();
@@ -563,6 +666,7 @@ final class MemorySchema {
       'ab_memory_link' => self::linkTable(),
       'ab_memory_search_index' => self::searchIndexTable(),
       'ab_memory_embedding' => self::embeddingTable(),
+      'ab_memory_handoff' => self::handoffTable(),
     ];
     foreach ($tables as $name => $definition) {
       if (!$schema->tableExists($name)) {

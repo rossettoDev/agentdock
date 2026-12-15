@@ -40,6 +40,7 @@ class MemorySchemaKernelTest extends KernelTestBase {
       'ab_memory_link',
       'ab_memory_search_index',
       'ab_memory_embedding',
+      'ab_memory_handoff',
     ]);
   }
 
@@ -55,6 +56,7 @@ class MemorySchemaKernelTest extends KernelTestBase {
       'ab_memory_link',
       'ab_memory_search_index',
       'ab_memory_embedding',
+      'ab_memory_handoff',
     ] as $table) {
       $this->assertTrue($schema->tableExists($table), $table);
     }
@@ -68,6 +70,7 @@ class MemorySchemaKernelTest extends KernelTestBase {
    */
   public function testInstallIsIdempotentAfterDrop(): void {
     $schema = $this->container->get('database')->schema();
+    $schema->dropTable('ab_memory_handoff');
     $schema->dropTable('ab_memory_embedding');
     $schema->dropTable('ab_memory_search_index');
     $schema->dropTable('ab_memory_link');
@@ -84,6 +87,7 @@ class MemorySchemaKernelTest extends KernelTestBase {
     $this->assertTrue($schema->tableExists('ab_memory_revision'));
     $this->assertTrue($schema->tableExists('ab_memory_search_index'));
     $this->assertTrue($schema->tableExists('ab_memory_embedding'));
+    $this->assertTrue($schema->tableExists('ab_memory_handoff'));
   }
 
 }

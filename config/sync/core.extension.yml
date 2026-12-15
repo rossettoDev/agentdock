@@ -9,6 +9,7 @@ module:
   ab_documentation: 0
   ab_event: 0
   ab_memory: 0
+  ab_term_swap: 0
   ab_ui: 0
   announcements_feed: 0
   automated_cron: 0

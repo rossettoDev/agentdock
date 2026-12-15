@@ -1,0 +1,13 @@
+ab_term_swap.settings:
+  type: config_object
+  label: 'Troca de termo'
+  mapping:
+    enabled:
+      type: boolean
+      label: 'Ativar a troca'
+    source:
+      type: string
+      label: 'Termo original'
+    replacement:
+      type: string
+      label: 'Termo substituto'

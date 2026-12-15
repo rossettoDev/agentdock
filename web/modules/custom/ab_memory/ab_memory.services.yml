@@ -32,6 +32,14 @@ services:
   Drupal\ab_memory\MemoryExport:
     arguments:
       - '@Drupal\ab_memory\MemoryService'
+      - '@database'
+  Drupal\ab_memory\MemoryHandoff:
+    arguments:
+      - '@database'
+      - '@uuid'
+      - '@datetime.time'
+      - '@Drupal\ab_memory\MemoryService'
+      - '@Drupal\ab_memory\MemoryContentGuard'
   Drupal\ab_memory\MemoryService:
     arguments:
       - '@database'

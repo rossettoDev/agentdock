@@ -4,13 +4,15 @@ O que fazer agora. O histórico com transcrições está congelado em `docs/impl
 
 **Atualizado:** 2026-12-15
 **Marco:** Handoff de sessão
-**Próxima história:** F2-US-39/T03. A exportação Markdown e o manifesto já saem no formato escolhido.
+**Próxima história:** F2-US-39 fechada. Isolamento, recuperação e restauração estão cobertos por teste.
 
 ## Feito no M9
 
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Isolamento e restauração, 2026-12-15: `MemoryHandoffKernelTest::testHandoffIsolationAndExportRestore` e `MemorySchemaKernelTest` OK (4 testes, 102 asserções, com `MemoryExportKernelTest`). Um handoff aberto por sessão, aceite exclusivo, memória de outro quadro fica de fora. Restaurar recria o Markdown publicado; a segunda vez conserva. Quadro sem grant não grava. Tabela `ab_memory_handoff` via `ab_memory_update_11005`.
 
 Exportação Markdown, 2026-12-15: `MemoryExportKernelTest::testExportMatchesManifestAndHidesOtherBoards` e `OpenApiContractTest` OK (3 testes, 109 asserções). Formato `agentdock-memory-markdown-v1`. Arquivada e quadro sem grant ficam de fora. Arquivo alterado não passa na validação. Rota `GET .../memory/export`.
 

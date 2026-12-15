@@ -39,6 +39,7 @@ class MemorySchemaKernelTest extends KernelTestBase {
       'ab_memory_source',
       'ab_memory_link',
       'ab_memory_search_index',
+      'ab_memory_embedding',
     ]);
   }
 
@@ -53,6 +54,7 @@ class MemorySchemaKernelTest extends KernelTestBase {
       'ab_memory_source',
       'ab_memory_link',
       'ab_memory_search_index',
+      'ab_memory_embedding',
     ] as $table) {
       $this->assertTrue($schema->tableExists($table), $table);
     }
@@ -66,6 +68,7 @@ class MemorySchemaKernelTest extends KernelTestBase {
    */
   public function testInstallIsIdempotentAfterDrop(): void {
     $schema = $this->container->get('database')->schema();
+    $schema->dropTable('ab_memory_embedding');
     $schema->dropTable('ab_memory_search_index');
     $schema->dropTable('ab_memory_link');
     $schema->dropTable('ab_memory_source');
@@ -74,11 +77,13 @@ class MemorySchemaKernelTest extends KernelTestBase {
     $first = MemorySchema::install();
     $this->assertStringContainsString('Created the ab_memory_entry table.', $first);
     $this->assertStringContainsString('Created the ab_memory_search_index table.', $first);
+    $this->assertStringContainsString('Created the ab_memory_embedding table.', $first);
     $second = MemorySchema::install();
     $this->assertSame('Memory schema already present.', $second);
     $this->assertTrue($schema->tableExists('ab_memory_entry'));
     $this->assertTrue($schema->tableExists('ab_memory_revision'));
     $this->assertTrue($schema->tableExists('ab_memory_search_index'));
+    $this->assertTrue($schema->tableExists('ab_memory_embedding'));
   }
 
 }

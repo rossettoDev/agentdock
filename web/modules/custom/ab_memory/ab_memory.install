@@ -7,6 +7,7 @@
 
 declare(strict_types=1);
 
+use Drupal\ab_memory\MemoryEmbeddingIndex;
 use Drupal\ab_memory\MemorySchema;
 use Drupal\ab_memory\MemorySearchIndex;
 
@@ -19,6 +20,7 @@ function ab_memory_schema(): array {
   $schema['ab_memory_source'] = MemorySchema::sourceTable();
   $schema['ab_memory_link'] = MemorySchema::linkTable();
   $schema['ab_memory_search_index'] = MemorySchema::searchIndexTable();
+  $schema['ab_memory_embedding'] = MemorySchema::embeddingTable();
   return $schema;
 }
 
@@ -66,4 +68,15 @@ function ab_memory_update_11003(): string {
   $index->ensureFts();
   $count = $index->rebuild();
   return "Promoted {$promoted} draft memories to published. Indexed {$count} memory rows.";
+}
+
+/**
+ * Adds the local embedding projection. Search stays lexical until enabled.
+ */
+function ab_memory_update_11004(): string {
+  $created = MemorySchema::install();
+  /** @var \Drupal\ab_memory\MemoryEmbeddingIndex $index */
+  $index = \Drupal::service(MemoryEmbeddingIndex::class);
+  $count = $index->rebuild();
+  return $created . ' Embedded ' . $count . ' memory rows.';
 }

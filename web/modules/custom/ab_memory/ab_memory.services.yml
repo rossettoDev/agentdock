@@ -13,6 +13,15 @@ services:
     arguments:
       - '@database'
       - '@datetime.time'
+  Drupal\ab_memory\LocalHashedEmbedder: {}
+  Drupal\ab_memory\MemoryEmbedderInterface:
+    alias: Drupal\ab_memory\LocalHashedEmbedder
+  Drupal\ab_memory\MemoryEmbeddingIndex:
+    arguments:
+      - '@database'
+      - '@datetime.time'
+      - '@Drupal\ab_memory\MemoryEmbedderInterface'
+      - '@Drupal\ab_memory\MemorySearchIndex'
   Drupal\ab_memory\MemoryService:
     arguments:
       - '@database'
@@ -22,6 +31,7 @@ services:
       - '@Drupal\ab_memory\MemoryRepository'
       - '@Drupal\ab_memory\MemoryContentGuard'
       - '@Drupal\ab_memory\MemorySearchIndex'
+      - '@Drupal\ab_memory\MemoryEmbeddingIndex'
       - '@uuid'
       - '@datetime.time'
       - '@cache_tags.invalidator'

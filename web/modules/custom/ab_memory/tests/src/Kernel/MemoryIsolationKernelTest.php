@@ -70,6 +70,7 @@ class MemoryIsolationKernelTest extends KernelTestBase {
     ]);
     $this->installSchema('ab_memory', [
       'ab_memory_search_index',
+      'ab_memory_embedding',
       'ab_memory_entry',
       'ab_memory_revision',
       'ab_memory_source',

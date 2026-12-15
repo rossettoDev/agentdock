@@ -298,6 +298,15 @@ ab_api.memory.create:
     # The controller returns 401 when the caller has no credential.
     _access: 'TRUE'
 
+ab_api.memory.export:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/memory/export'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\MemoryController::export'
+  methods: [GET]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+
 ab_api.memory.capture:
   path: '/api/agent-board/v1/workspaces/{workspace_id}/memory/capture'
   defaults:

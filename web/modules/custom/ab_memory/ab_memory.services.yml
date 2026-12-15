@@ -29,6 +29,9 @@ services:
       - '@Drupal\ab_memory\MemoryRepository'
       - '@Drupal\ab_memory\MemoryAccessPolicy'
       - '@Drupal\ab_memory\MemoryService'
+  Drupal\ab_memory\MemoryExport:
+    arguments:
+      - '@Drupal\ab_memory\MemoryService'
   Drupal\ab_memory\MemoryService:
     arguments:
       - '@database'

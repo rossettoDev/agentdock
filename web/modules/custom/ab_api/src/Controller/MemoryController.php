@@ -46,6 +46,13 @@ final class MemoryController extends ControllerBase {
   }
 
   /**
+   * Exports published memory as Markdown plus the manifest.
+   */
+  public function export(Request $request, string $workspace_id): JsonResponse {
+    return new JsonResponse($this->memory->export($request, $workspace_id));
+  }
+
+  /**
    * Reads one memory entry.
    */
   public function view(Request $request, string $workspace_id, string $memory_id): JsonResponse {

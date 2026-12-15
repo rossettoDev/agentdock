@@ -17,6 +17,7 @@ use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Authorization\ScopedOperationDeniedException;
 use Drupal\ab_core\Authorization\ScopedResourceNotFoundException;
 use Drupal\ab_core\Authorization\WorkspacePermission;
+use Drupal\ab_memory\MemoryCapture;
 use Drupal\ab_memory\MemoryRecord;
 use Drupal\ab_memory\MemoryRejectedException;
 use Drupal\ab_memory\MemoryService;
@@ -56,6 +57,7 @@ final class MemoryCommands {
     private readonly ApiCaller $caller,
     private readonly IdempotencyService $idempotency,
     private readonly MemoryService $memory,
+    private readonly MemoryCapture $capture,
     private readonly MemoryDocument $documents,
   ) {}
 
@@ -170,6 +172,47 @@ final class MemoryCommands {
       function () use ($actor, $input): StoredResponse {
         $created = $this->run(fn (): MemoryRecord => $this->memory->createDraft($actor, $input));
         return new StoredResponse(201, $this->encode($this->documents->memory($created)));
+      },
+    );
+  }
+
+  /**
+   * Publishes one event or delivery, or returns the entry already stored.
+   */
+  public function capture(Request $request, string $workspaceUuid): StoredResponse {
+    $this->caller->assertCsrf($request);
+    $actor = $this->caller->actor($request, $workspaceUuid);
+    $this->caller->assertScope($actor, AgentTokenScope::MEMORY_WRITE);
+    $this->assertMayWrite($actor);
+    $body = JsonPayload::object($request->getContent());
+    if (array_diff(array_keys($body), ['origin', 'origin_id']) !== []) {
+      throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
+    }
+    $origin = $body['origin'] ?? NULL;
+    $originId = $body['origin_id'] ?? NULL;
+    if (!is_string($origin) || !is_string($originId)) {
+      throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
+    }
+    return $this->idempotency->execute(
+      $actor,
+      'memory.capture',
+      $workspaceUuid,
+      IdempotencyKey::fromHeader($request->headers->get('Idempotency-Key')),
+      $request->getContent(),
+      function () use ($actor, $origin, $originId): StoredResponse {
+        $result = $this->run(function () use ($actor, $origin, $originId) {
+          if ($origin === 'execution') {
+            return $this->capture->captureExecution($actor, $originId);
+          }
+          if ($origin === 'event') {
+            return $this->capture->captureEvent($actor, $originId);
+          }
+          throw new \InvalidArgumentException('Memory capture origin is invalid.');
+        });
+        $document = $this->documents->memory($result->record);
+        $document['created'] = $result->created;
+        $status = $result->created ? 201 : 200;
+        return new StoredResponse($status, $this->encode($document));
       },
     );
   }

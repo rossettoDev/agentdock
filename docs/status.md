@@ -4,13 +4,17 @@ O que fazer agora. O histórico com transcrições está congelado em `docs/impl
 
 **Atualizado:** 2026-12-15
 **Marco:** Busca híbrida
-**Próxima história:** F2-US-38/T03 continua bloqueada. A prova local recupera acento e flexão e deixa o sinônimo para um modelo de verdade.
+**Próxima história:** F2-US-37/T02. A captura já publica na hora e não grava duplicata.
 
 ## Feito no M9
 
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Captura assistida, 2026-12-15: `MemoryCaptureKernelTest::testCapturePublishesOnceAndSkipsDuplicates` OK (60 asserções). Entrega submetida e evento nascem published e entram na busca lexical; a mesma origem ou o mesmo texto devolve a entry já gravada; execução em andamento e segredo não gravam. Rota `POST .../memory/capture`.
+
+Decisão da busca híbrida, 2026-12-15: a opção não liga. A prova `local-hash-v1` recupera acento e flexão e deixa o sinônimo `pulsação`. A listagem segue lexical. Registro em `docs/phase2/F2-US-38-T03-decisao.md`.
 
 Prova de embedding local, 2026-12-15: `MemorySearchKernelTest::testLocalEmbeddingRecoversMorphologyAndFallsBack` e a suíte kernel de `ab_memory` (15 testes, 334 asserções) OK. Vetor `local-hash-v1` nasce na publicação; acento e flexão passam a acertar; `pulsação` continua falha; embedder indisponível devolve a busca lexical. A listagem do produto segue lexical. Tabela `ab_memory_embedding` via `ab_memory_update_11004`.
 

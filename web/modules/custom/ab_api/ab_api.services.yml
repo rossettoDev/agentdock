@@ -102,4 +102,5 @@ services:
       - '@Drupal\ab_api\Http\ApiCaller'
       - '@Drupal\ab_api\IdempotencyService'
       - '@Drupal\ab_memory\MemoryService'
+      - '@Drupal\ab_memory\MemoryCapture'
       - '@Drupal\ab_api\Http\MemoryDocument'

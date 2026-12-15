@@ -39,6 +39,13 @@ final class MemoryController extends ControllerBase {
   }
 
   /**
+   * Publishes one event or delivery, or returns the existing entry.
+   */
+  public function capture(Request $request, string $workspace_id): JsonResponse {
+    return $this->stored($this->memory->capture($request, $workspace_id));
+  }
+
+  /**
    * Reads one memory entry.
    */
   public function view(Request $request, string $workspace_id, string $memory_id): JsonResponse {

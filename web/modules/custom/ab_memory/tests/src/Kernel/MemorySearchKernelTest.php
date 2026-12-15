@@ -12,6 +12,9 @@ use Drupal\ab_board\BoardManager;
 use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Authorization\HumanActorContextFactory;
 use Drupal\ab_core\WorkspaceCreator;
+use Drupal\ab_memory\LocalHashedEmbedder;
+use Drupal\ab_memory\MemoryEmbedderInterface;
+use Drupal\ab_memory\MemoryEmbeddingIndex;
 use Drupal\ab_memory\MemorySearchIndex;
 use Drupal\ab_memory\MemoryService;
 use Drupal\KernelTests\KernelTestBase;
@@ -68,6 +71,7 @@ class MemorySearchKernelTest extends KernelTestBase {
       'ab_memory_source',
       'ab_memory_link',
       'ab_memory_search_index',
+      'ab_memory_embedding',
     ]);
     $this->container->get(MemorySearchIndex::class)->ensureFts();
   }
@@ -182,6 +186,99 @@ class MemorySearchKernelTest extends KernelTestBase {
         $this->assertNotContains($uuid, $ids, $query);
       }
     }
+  }
+
+  /**
+   * Local vectors recover morphology and fall back when the embedder is down.
+   *
+   * The product list stays lexical. This calls the proof search directly.
+   * The synonym pulsação stays a miss, so the hybrid switch stays off.
+   */
+  public function testLocalEmbeddingRecoversMorphologyAndFallsBack(): void {
+    [$owner, $workspace, $board] = $this->fixture('Hibrido');
+    $human = $this->human($owner, $workspace);
+    $boardId = (string) $board->uuid();
+    $corpus = [
+      'lease' => [
+        'Renovação de lease',
+        'Renovar a lease a cada trinta segundos com heartbeat contínuo.',
+      ],
+      'arquivo' => [
+        'Arquivamento de memória',
+        'Arquivar tira a memória da busca padrão e conserva o histórico.',
+      ],
+      'direta' => [
+        'Publicação direta',
+        'A memória nasce publicada. Não há rascunho nem aprovação humana.',
+      ],
+      'indice' => [
+        'Índice lexical',
+        'A busca usa tsvector com o dicionário simple e ranqueia por ts_rank.',
+      ],
+    ];
+    $entries = [];
+    foreach ($corpus as $key => [$title, $markdown]) {
+      $entries[$key] = $this->memory()->createDraft($human, [
+        'title' => $title,
+        'content_markdown' => $markdown,
+        'kind' => 'lesson',
+        'board_id' => $boardId,
+      ]);
+    }
+    $stored = $this->database()->select('ab_memory_embedding', 'v')
+      ->fields('v', ['state', 'model', 'status'])
+      ->condition('entry_uuid', $entries['lease']->uuid)
+      ->execute()
+      ->fetchAssoc();
+    $this->assertSame('ready', $stored['state']);
+    $this->assertSame(LocalHashedEmbedder::MODEL, $stored['model']);
+    $this->assertSame('published', $stored['status']);
+
+    $workspaceId = (int) $workspace->id();
+    $index = $this->embeddings();
+    foreach ([
+      'renovacao' => 'lease',
+      'arquivada' => 'arquivo',
+      'publicado' => 'direta',
+      'dicionario' => 'indice',
+    ] as $query => $gold) {
+      $lexical = $this->memory()->listVisible($human, ['q' => $query], 10);
+      $lexicalIds = array_map(static fn ($row): string => $row->uuid, $lexical);
+      $this->assertNotContains($entries[$gold]->uuid, $lexicalIds, $query);
+      $found = $index->search($workspaceId, NULL, ['published'], $query, NULL, 10);
+      $this->assertSame($entries[$gold]->uuid, $found[0]['uuid'] ?? '', $query);
+    }
+    $synonym = $index->search($workspaceId, NULL, ['published'], 'pulsação', NULL, 10);
+    $synonymIds = array_map(static fn (array $hit): string => $hit['uuid'], $synonym);
+    $this->assertNotContains($entries['lease']->uuid, $synonymIds);
+
+    $down = new MemoryEmbeddingIndex(
+      $this->database(),
+      $this->container->get('datetime.time'),
+      new class implements MemoryEmbedderInterface {
+
+        /**
+         * {@inheritdoc}
+         */
+        public function embed(string $text): array {
+          throw new \RuntimeException('Embedder unavailable.');
+        }
+
+        /**
+         * {@inheritdoc}
+         */
+        public function model(): string {
+          return 'down';
+        }
+
+      },
+      $this->index(),
+    );
+    $fallback = $down->search($workspaceId, NULL, ['published'], 'renovacao', NULL, 10);
+    $fallbackIds = array_map(static fn (array $hit): string => $hit['uuid'], $fallback);
+    $this->assertNotContains($entries['lease']->uuid, $fallbackIds);
+    $kept = $down->search($workspaceId, NULL, ['published'], 'lease heartbeat', NULL, 10);
+    $this->assertSame($entries['lease']->uuid, $kept[0]['uuid'] ?? '');
   }
 
   /**
@@ -336,6 +433,13 @@ class MemorySearchKernelTest extends KernelTestBase {
    */
   private function index(): MemorySearchIndex {
     return $this->container->get(MemorySearchIndex::class);
+  }
+
+  /**
+   * Returns the embedding projection.
+   */
+  private function embeddings(): MemoryEmbeddingIndex {
+    return $this->container->get(MemoryEmbeddingIndex::class);
   }
 
   /**

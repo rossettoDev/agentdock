@@ -58,6 +58,7 @@ class MemoryService {
     private readonly MemoryRepository $repository,
     private readonly MemoryContentGuard $guard,
     private readonly MemorySearchIndex $searchIndex,
+    private readonly MemoryEmbeddingIndex $embeddingIndex,
     private readonly UuidInterface $uuid,
     private readonly TimeInterface $time,
     private readonly CacheTagsInvalidatorInterface $cacheTagsInvalidator,
@@ -142,6 +143,7 @@ class MemoryService {
       $entry = $this->repository->entryByUuid($actor->workspaceId, $entryUuid);
       $revision = $this->repository->currentRevision($entry);
       $this->searchIndex->sync($entry, $revision);
+      $this->embeddingIndex->sync($entry, $revision);
       $this->afterRecord();
       $this->invalidate($workspace);
       return $this->present(
@@ -240,6 +242,7 @@ class MemoryService {
       $fresh = $this->repository->entryByUuid($actor->workspaceId, $memoryUuid);
       $revision = $this->repository->currentRevision($fresh);
       $this->searchIndex->sync($fresh, $revision);
+      $this->embeddingIndex->sync($fresh, $revision);
       $this->afterRecord();
       $this->invalidate($workspace);
       $taskUuid = $this->taskUuidOf($fresh);
@@ -475,7 +478,9 @@ class MemoryService {
    *   Indexed rows.
    */
   public function reindex(?int $workspaceId = NULL): int {
-    return $this->searchIndex->rebuild($workspaceId);
+    $count = $this->searchIndex->rebuild($workspaceId);
+    $this->embeddingIndex->rebuild($workspaceId);
+    return $count;
   }
 
   /**
@@ -703,6 +708,7 @@ class MemoryService {
       $entry['version'] = $expectedVersion + 1;
       $entry['changed'] = $now;
       $this->searchIndex->sync($entry, $revision);
+      $this->embeddingIndex->sync($entry, $revision);
       $this->afterRecord();
       $this->invalidate($workspace);
       return $this->loadRecord($actor, $memoryUuid);

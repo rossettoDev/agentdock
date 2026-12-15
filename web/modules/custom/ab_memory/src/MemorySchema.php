@@ -460,6 +460,97 @@ final class MemorySchema {
   }
 
   /**
+   * Optional vector projection. Not the source of truth.
+   *
+   * @return array<string, mixed>
+   *   A hook_schema table definition.
+   */
+  public static function embeddingTable(): array {
+    return [
+      'description' => 'Replaceable embedding projection for one memory revision.',
+      'fields' => [
+        'entry_id' => [
+          'description' => 'Memory entry id.',
+          'type' => 'int',
+          'size' => 'big',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+        'entry_uuid' => [
+          'description' => 'Public entry UUID.',
+          'type' => 'varchar',
+          'length' => 128,
+          'not null' => TRUE,
+        ],
+        'workspace' => [
+          'description' => 'Workspace that owns the entry.',
+          'type' => 'int',
+          'size' => 'big',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+        'board_id' => [
+          'description' => 'Board id when the entry is board-scoped.',
+          'type' => 'int',
+          'size' => 'big',
+          'unsigned' => TRUE,
+          'not null' => FALSE,
+        ],
+        'revision_id' => [
+          'description' => 'Revision that produced the vector.',
+          'type' => 'int',
+          'size' => 'big',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+        'status' => [
+          'description' => 'published or archived.',
+          'type' => 'varchar',
+          'length' => 16,
+          'not null' => TRUE,
+        ],
+        'kind' => [
+          'description' => 'Memory kind.',
+          'type' => 'varchar',
+          'length' => 32,
+          'not null' => TRUE,
+        ],
+        'model' => [
+          'description' => 'Embedder model id.',
+          'type' => 'varchar',
+          'length' => 64,
+          'not null' => TRUE,
+        ],
+        'vector' => [
+          'description' => 'JSON vector. Null when the embedder failed.',
+          'type' => 'text',
+          'size' => 'big',
+          'not null' => FALSE,
+        ],
+        'state' => [
+          'description' => 'ready or failed.',
+          'type' => 'varchar',
+          'length' => 16,
+          'not null' => TRUE,
+        ],
+        'indexed_at' => [
+          'description' => 'When this projection row was written.',
+          'type' => 'int',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+      ],
+      'primary key' => ['entry_id'],
+      'unique keys' => [
+        'entry_uuid' => ['entry_uuid'],
+      ],
+      'indexes' => [
+        'workspace_status' => ['workspace', 'status'],
+      ],
+    ];
+  }
+
+  /**
    * Creates every memory table when missing.
    */
   public static function install(): string {
@@ -471,6 +562,7 @@ final class MemorySchema {
       'ab_memory_source' => self::sourceTable(),
       'ab_memory_link' => self::linkTable(),
       'ab_memory_search_index' => self::searchIndexTable(),
+      'ab_memory_embedding' => self::embeddingTable(),
     ];
     foreach ($tables as $name => $definition) {
       if (!$schema->tableExists($name)) {

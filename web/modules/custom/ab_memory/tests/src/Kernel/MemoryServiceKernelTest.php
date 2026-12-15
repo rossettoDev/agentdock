@@ -7,6 +7,7 @@ namespace Drupal\Tests\ab_memory\Kernel;
 use Drupal\ab_memory\MemoryContentGuard;
 use Drupal\ab_memory\MemoryRepository;
 use Drupal\ab_memory\MemoryAccessPolicy;
+use Drupal\ab_memory\MemoryEmbeddingIndex;
 use Drupal\ab_memory\MemorySearchIndex;
 use Drupal\ab_agent\AgentGrantManager;
 use Drupal\ab_agent\AgentManager;
@@ -78,6 +79,7 @@ class MemoryServiceKernelTest extends KernelTestBase {
       'ab_memory_source',
       'ab_memory_link',
       'ab_memory_search_index',
+      'ab_memory_embedding',
     ]);
   }
 
@@ -159,6 +161,7 @@ class MemoryServiceKernelTest extends KernelTestBase {
       $this->container->get(MemoryRepository::class),
       $this->container->get(MemoryContentGuard::class),
       $this->container->get(MemorySearchIndex::class),
+      $this->container->get(MemoryEmbeddingIndex::class),
       $this->container->get('uuid'),
       $this->container->get('datetime.time'),
       $this->container->get('cache_tags.invalidator'),

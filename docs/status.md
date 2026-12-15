@@ -4,13 +4,15 @@ O que fazer agora. O histórico com transcrições está congelado em `docs/impl
 
 **Atualizado:** 2026-12-15
 **Marco:** Busca híbrida
-**Próxima história:** F2-US-38/T02. A T03 continua bloqueada até a prova melhorar o baseline.
+**Próxima história:** F2-US-38/T03 continua bloqueada. A prova local recupera acento e flexão e deixa o sinônimo para um modelo de verdade.
 
 ## Feito no M9
 
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Prova de embedding local, 2026-12-15: `MemorySearchKernelTest::testLocalEmbeddingRecoversMorphologyAndFallsBack` e a suíte kernel de `ab_memory` (15 testes, 334 asserções) OK. Vetor `local-hash-v1` nasce na publicação; acento e flexão passam a acertar; `pulsação` continua falha; embedder indisponível devolve a busca lexical. A listagem do produto segue lexical. Tabela `ab_memory_embedding` via `ab_memory_update_11004`.
 
 Baseline lexical, 2026-12-15: `MemorySearchKernelTest::testLexicalBaselineDataset` OK (26 asserções). Corpus sintético, 11 de 16 alvos em primeiro lugar; falhas de acento e flexão em `docs/phase2/F2-US-38-T01-baseline.md`. Custo zero de provedor. Texto não sai do workspace.
 

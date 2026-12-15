@@ -1112,6 +1112,28 @@ paths:
         '429':
           $ref: '#/components/responses/TooMany'
 
+  /workspaces/{workspace_id}/memory/export:
+    get:
+      operationId: exportMemory
+      tags: [memory]
+      summary: Export published memory as Markdown plus a manifest.
+      description: >
+        Format agentdock-memory-markdown-v1. Archived entries are omitted.
+        The bundle does not include a lease token or a bearer. Requires
+        human read or agent memory:read. Agents only receive boards they
+        can read.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Manifest and Markdown files the caller may read.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /workspaces/{workspace_id}/memory/{memory_id}:
     get:
       operationId: getMemory

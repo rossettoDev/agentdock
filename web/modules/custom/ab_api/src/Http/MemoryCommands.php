@@ -18,6 +18,7 @@ use Drupal\ab_core\Authorization\ScopedOperationDeniedException;
 use Drupal\ab_core\Authorization\ScopedResourceNotFoundException;
 use Drupal\ab_core\Authorization\WorkspacePermission;
 use Drupal\ab_memory\MemoryCapture;
+use Drupal\ab_memory\MemoryExport;
 use Drupal\ab_memory\MemoryRecord;
 use Drupal\ab_memory\MemoryRejectedException;
 use Drupal\ab_memory\MemoryService;
@@ -58,6 +59,7 @@ final class MemoryCommands {
     private readonly IdempotencyService $idempotency,
     private readonly MemoryService $memory,
     private readonly MemoryCapture $capture,
+    private readonly MemoryExport $export,
     private readonly MemoryDocument $documents,
   ) {}
 
@@ -100,6 +102,18 @@ final class MemoryCommands {
         'next_cursor' => $next,
       ],
     ];
+  }
+
+  /**
+   * Exports published memory as Markdown plus the manifest.
+   *
+   * @return array{data: array<string, mixed>}
+   *   Export envelope.
+   */
+  public function export(Request $request, string $workspaceUuid): array {
+    $actor = $this->caller->actor($request, $workspaceUuid);
+    $this->caller->assertScope($actor, AgentTokenScope::MEMORY_READ);
+    return ['data' => $this->export->export($actor)];
   }
 
   /**

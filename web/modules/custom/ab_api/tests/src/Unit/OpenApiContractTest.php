@@ -94,7 +94,10 @@ class OpenApiContractTest extends UnitTestCase {
     $this->assertArrayNotHasKey('/workspaces/{workspace_id}/memory/{memory_id}/publish', $paths);
     $this->assertArrayHasKey('/workspaces/{workspace_id}/memory/{memory_id}/archive', $paths);
     $this->assertArrayHasKey('/workspaces/{workspace_id}/memory/{memory_id}/revisions', $paths);
-    $this->assertArrayNotHasKey('/workspaces/{workspace_id}/memory/export', $paths);
+    $export = $paths['/workspaces/{workspace_id}/memory/export']['get'] ?? NULL;
+    $this->assertIsArray($export);
+    $this->assertStringContainsString('agentdock-memory-markdown-v1', (string) ($export['description'] ?? ''));
+    $this->assertStringNotContainsString('lease_token', (string) ($export['description'] ?? ''));
 
     $revise = $paths['/workspaces/{workspace_id}/memory/{memory_id}']['patch'];
     $this->assertIsArray($revise);

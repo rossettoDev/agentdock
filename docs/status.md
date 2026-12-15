@@ -4,13 +4,15 @@ O que fazer agora. O histórico com transcrições está congelado em `docs/impl
 
 **Atualizado:** 2026-12-15
 **Marco:** Handoff de sessão
-**Próxima história:** F2-US-39/T02. O handoff fica especificado, um por sessão e distinto da lease.
+**Próxima história:** F2-US-39/T03. A exportação Markdown e o manifesto já saem no formato escolhido.
 
 ## Feito no M9
 
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Exportação Markdown, 2026-12-15: `MemoryExportKernelTest::testExportMatchesManifestAndHidesOtherBoards` e `OpenApiContractTest` OK (3 testes, 109 asserções). Formato `agentdock-memory-markdown-v1`. Arquivada e quadro sem grant ficam de fora. Arquivo alterado não passa na validação. Rota `GET .../memory/export`.
 
 Handoff de sessão, 2026-12-15: especificação em `docs/phase2/F2-US-39-T01-handoff.md`. Um handoff aberto por sessão, aceite exclusivo, sem token de lease e sem contexto privado do executor. A lease continua a única reserva da tarefa. Sem tabela, rota nem teste novo.
 

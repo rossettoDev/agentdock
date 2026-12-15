@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\ab_ui\Controller;
 
+use Drupal\ab_board\BoardRepository;
+use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Authorization\HumanActorContextFactory;
 use Drupal\ab_core\Authorization\MembershipScope;
 use Drupal\ab_core\Authorization\ScopedOperationDeniedException;
@@ -22,9 +24,12 @@ use Drupal\Core\Form\FormBuilderInterface;
 use Drupal\Core\Http\Exception\CacheableAccessDeniedHttpException;
 use Drupal\Core\Http\Exception\CacheableNotFoundHttpException;
 use Drupal\Core\Cache\CacheableMetadata;
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
+use Drupal\user\UserInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -47,6 +52,9 @@ final class MemoryController implements ContainerInjectionInterface {
     private readonly MemoryDiff $diff,
     private readonly FormBuilderInterface $formBuilder,
     private readonly AccountInterface $currentUser,
+    private readonly Connection $database,
+    private readonly BoardRepository $boards,
+    private readonly EntityTypeManagerInterface $entityTypeManager,
   ) {}
 
   /**
@@ -112,21 +120,28 @@ final class MemoryController implements ContainerInjectionInterface {
         '#cache' => $this->cacheMeta($workspace),
       ];
     }
+    $counts = $this->statusCounts($workspace);
+    $board_labels = $this->boardLabels($workspace);
+    $authors = $this->authorNames($records);
     $items = [];
     foreach ($records as $record) {
-      $items[] = $this->listItem($record);
+      $items[] = $this->listItem($record, $workspace, $board_labels, $authors);
     }
     $can_write = $this->scope->allows($this->currentUser, $workspace, WorkspacePermission::WRITE);
     $cache = $this->cacheMeta($workspace);
     $cache['contexts'][] = 'url.query_args:status';
     $cache['contexts'][] = 'url.query_args:kind';
     $cache['contexts'][] = 'url.query_args:q';
+    foreach (array_keys($authors) as $uid) {
+      $cache['tags'][] = 'user:' . $uid;
+    }
     return [
       '#theme' => 'ab_ui_memory_list',
       '#workspace_label' => (string) $workspace->label(),
       '#add_url' => $can_write ? Url::fromRoute('ab_ui.memory_add')->toString() : '',
       '#items' => $items,
       '#filters' => $this->filterLinks($status, $kind, $q),
+      '#kinds' => $this->kindLinks($status, $kind, $q),
       '#status' => $status,
       '#kind' => $kind,
       '#q' => $q,
@@ -136,6 +151,10 @@ final class MemoryController implements ContainerInjectionInterface {
       '#error' => '',
       '#empty' => (string) $this->t('Nenhuma memória neste workspace.'),
       '#count' => $total,
+      '#published_count' => $counts['published'],
+      '#archived_count' => $counts['archived'],
+      '#published_url' => $this->memoryUrl('published', $kind, $q),
+      '#archived_url' => $this->memoryUrl('archived', $kind, $q),
       '#cache' => $cache,
     ];
   }
@@ -212,20 +231,167 @@ final class MemoryController implements ContainerInjectionInterface {
   /**
    * Builds one list row.
    *
+   * @param \Drupal\ab_memory\MemoryRecord $record
+   *   Visible memory entry.
+   * @param \Drupal\ab_core\Entity\Workspace $workspace
+   *   Workspace selected in the session.
+   * @param array<string, string> $boards
+   *   Board labels keyed by UUID.
+   * @param array<int, string> $authors
+   *   Account names keyed by user id.
+   *
    * @return array<string, mixed>
    *   Theme item.
    */
-  private function listItem(MemoryRecord $record): array {
+  private function listItem(MemoryRecord $record, Workspace $workspace, array $boards, array $authors): array {
+    $board = '';
+    if ($record->boardUuid !== NULL && isset($boards[$record->boardUuid])) {
+      $board = $boards[$record->boardUuid];
+    }
+    $author = $this->authorLabel($record, $authors);
+    $mark = mb_strtoupper(mb_substr($record->title, 0, 1));
     return [
       'title' => $record->title,
       'url' => Url::fromRoute('ab_ui.memory_view', [
         'uuid' => $record->uuid,
       ])->toString(),
       'status' => $this->statusLabel($record->status),
+      'status_key' => $record->status,
       'kind' => $this->kindLabel($record->kind),
-      'source' => $this->sourceLabel($record->sourceType, $record->sourceId),
+      'kind_key' => $record->kind,
+      'source' => $this->sourceLabel($record->sourceType, NULL),
       'revision' => (string) $this->t('Revisão @n', ['@n' => $record->revisionVersion]),
+      'board' => $board,
+      'author' => $author,
+      'excerpt' => $this->excerpt($record),
+      'tags' => $record->tags,
+      'when' => $this->formatWhen($workspace, $record->changed),
+      'mark' => $mark,
     ];
+  }
+
+  /**
+   * Counts published and archived entries in the selected workspace.
+   *
+   * @return array{published: int, archived: int}
+   *   Totals for the two statuses the list can show.
+   */
+  private function statusCounts(Workspace $workspace): array {
+    $counts = ['published' => 0, 'archived' => 0];
+    if ($workspace->id() === NULL) {
+      return $counts;
+    }
+    $query = $this->database->select('ab_memory_entry', 'e');
+    $query->addField('e', 'status');
+    $query->addExpression('COUNT(*)', 'n');
+    $query->condition('workspace', (int) $workspace->id());
+    $query->condition('status', ['published', 'archived'], 'IN');
+    $query->groupBy('status');
+    foreach ($query->execute() as $row) {
+      if (!is_object($row) || !isset($counts[(string) $row->status])) {
+        continue;
+      }
+      $counts[(string) $row->status] = (int) $row->n;
+    }
+    return $counts;
+  }
+
+  /**
+   * Maps board UUIDs of this workspace to their labels.
+   *
+   * @return array<string, string>
+   *   Labels keyed by board UUID.
+   */
+  private function boardLabels(Workspace $workspace): array {
+    $labels = [];
+    foreach ($this->boards->accessibleBoards($workspace) as $board) {
+      $labels[(string) $board->uuid()] = (string) $board->label();
+    }
+    return $labels;
+  }
+
+  /**
+   * Account name for a human author, or a type label for an agent.
+   *
+   * @param \Drupal\ab_memory\MemoryRecord $record
+   *   Visible memory entry.
+   * @param array<int, string> $authors
+   *   Account names keyed by user id.
+   */
+  private function authorLabel(MemoryRecord $record, array $authors): string {
+    if ($record->authorType === ActorContext::TYPE_AGENT) {
+      return (string) $this->t('Agente');
+    }
+    if ($record->authorType !== ActorContext::TYPE_HUMAN) {
+      return '';
+    }
+    if (!ctype_digit($record->authorId)) {
+      return '';
+    }
+    return $authors[(int) $record->authorId] ?? '';
+  }
+
+  /**
+   * Resolves human author ids to account names.
+   *
+   * @param list<\Drupal\ab_memory\MemoryRecord> $records
+   *   Entries already visible to the actor.
+   *
+   * @return array<int, string>
+   *   Display names keyed by user id.
+   */
+  private function authorNames(array $records): array {
+    $ids = [];
+    foreach ($records as $record) {
+      $human = $record->authorType === ActorContext::TYPE_HUMAN;
+      if (!$human || !ctype_digit($record->authorId)) {
+        continue;
+      }
+      $ids[(int) $record->authorId] = (int) $record->authorId;
+    }
+    if ($ids === []) {
+      return [];
+    }
+    $names = [];
+    $users = $this->entityTypeManager->getStorage('user')->loadMultiple($ids);
+    foreach ($users as $user) {
+      if ($user instanceof UserInterface && $user->id() !== NULL) {
+        $names[(int) $user->id()] = $user->getDisplayName();
+      }
+    }
+    return $names;
+  }
+
+  /**
+   * Plain snippet of the current revision, or of the search hit.
+   */
+  private function excerpt(MemoryRecord $record): string {
+    $source = $record->searchExcerpt ?? $record->contentMarkdown;
+    $plain = trim(preg_replace('/\s+/u', ' ', strip_tags($source)) ?? '');
+    if (mb_strlen($plain) <= 180) {
+      return $plain;
+    }
+    return rtrim(mb_substr($plain, 0, 177)) . '…';
+  }
+
+  /**
+   * Formats a timestamp in the workspace timezone.
+   */
+  private function formatWhen(Workspace $workspace, int $timestamp): string {
+    if ($timestamp <= 0) {
+      return '';
+    }
+    $timezone = $workspace->get('timezone')->getString();
+    try {
+      $zone = new \DateTimeZone($timezone === '' ? 'America/Sao_Paulo' : $timezone);
+    }
+    catch (\Exception) {
+      $zone = new \DateTimeZone('America/Sao_Paulo');
+    }
+    $date = (new \DateTimeImmutable('@' . $timestamp))
+      ->setTimezone($zone)
+      ->format('d/m/Y H:i');
+    return (string) $this->t('Atualizado em @date', ['@date' => $date]);
   }
 
   /**
@@ -324,18 +490,52 @@ final class MemoryController implements ContainerInjectionInterface {
     ];
     $links = [];
     foreach ($options as $value => $label) {
-      $query = array_filter([
-        'status' => $value !== '' ? $value : NULL,
-        'kind' => $kind !== '' ? $kind : NULL,
-        'q' => $q !== '' ? $q : NULL,
-      ], static fn ($item) => $item !== NULL);
       $links[] = [
         'label' => $label,
-        'url' => Url::fromRoute('ab_ui.memory', [], ['query' => $query])->toString(),
+        'url' => $this->memoryUrl($value, $kind, $q),
         'current' => $status === $value,
       ];
     }
     return $links;
+  }
+
+  /**
+   * Kind filter links that keep the current status and search.
+   *
+   * @return list<array{label: string, url: string, current: bool}>
+   *   Filter links.
+   */
+  private function kindLinks(string $status, string $kind, string $q): array {
+    $options = ['' => (string) $this->t('Todos')];
+    foreach (MemoryService::KINDS as $value) {
+      $options[$value] = $this->kindLabel($value);
+    }
+    $links = [];
+    foreach ($options as $value => $label) {
+      $links[] = [
+        'label' => $label,
+        'url' => $this->memoryUrl($status, $value, $q),
+        'current' => $kind === $value,
+      ];
+    }
+    return $links;
+  }
+
+  /**
+   * Builds a memory list URL with the active filters.
+   */
+  private function memoryUrl(string $status, string $kind, string $q): string {
+    $query = [];
+    if ($status !== '') {
+      $query['status'] = $status;
+    }
+    if ($kind !== '') {
+      $query['kind'] = $kind;
+    }
+    if ($q !== '') {
+      $query['q'] = $q;
+    }
+    return Url::fromRoute('ab_ui.memory', [], ['query' => $query])->toString();
   }
 
   /**
@@ -427,6 +627,7 @@ final class MemoryController implements ContainerInjectionInterface {
     $tags = ['ab_membership_list:' . $this->currentUser->id()];
     if ($workspace instanceof Workspace && $workspace->id() !== NULL) {
       $tags[] = 'ab_workspace_memory:' . $workspace->id();
+      $tags[] = 'ab_workspace_boards:' . $workspace->id();
     }
     return [
       'contexts' => ['user', 'ab_memberships', 'ab_workspace'],

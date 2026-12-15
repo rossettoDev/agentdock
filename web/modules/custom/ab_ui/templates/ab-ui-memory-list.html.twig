@@ -7,20 +7,36 @@
  */
 #}
 <div class="ab-memory-list">
-  {% if workspace_label %}
-    <p class="ab-workspace-current">{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
-  {% else %}
-    <p class="ab-workspace-current">{{ 'Nenhum workspace selecionado.'|t }}</p>
-  {% endif %}
+  <header class="ab-memory-list__hero">
+    <div>
+      {% if workspace_label %}
+        <h1>{{ 'Memórias'|t }}</h1>
+        <p>{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
+      {% else %}
+        <p class="ab-workspace-current">{{ 'Nenhum workspace selecionado.'|t }}</p>
+      {% endif %}
+    </div>
+    {% if add_url %}
+      <a class="ab-button ab-memory-list__add" href="{{ add_url }}">{{ 'Criar memória'|t }}</a>
+    {% endif %}
+  </header>
 
-  {% if count is defined and workspace_label and not error %}
-    <p class="ab-memory-count">{{ 'Total visível: @count'|t({'@count': count}) }}</p>
-  {% endif %}
-
-  {% if add_url %}
-    <p>
-      <a class="ab-button" href="{{ add_url }}">{{ 'Criar memória'|t }}</a>
-    </p>
+  {% if workspace_label and not error %}
+    <ul class="ab-memory-kpis">
+      <li class="ab-memory-kpi">
+        <p class="ab-memory-kpi__value">{{ count }}</p>
+        <a href="{{ list_url }}">{{ 'Total'|t }}</a>
+        <p class="ab-memory-kpi__note">{{ 'Total visível: @count'|t({'@count': count}) }}</p>
+      </li>
+      <li class="ab-memory-kpi ab-memory-kpi--published">
+        <p class="ab-memory-kpi__value">{{ published_count }}</p>
+        <a href="{{ published_url }}">{{ 'Publicadas'|t }}</a>
+      </li>
+      <li class="ab-memory-kpi ab-memory-kpi--archived">
+        <p class="ab-memory-kpi__value">{{ archived_count }}</p>
+        <a href="{{ archived_url }}">{{ 'Arquivadas'|t }}</a>
+      </li>
+    </ul>
   {% endif %}
 
   {% if filters %}
@@ -31,10 +47,18 @@
     </nav>
   {% endif %}
 
+  {% if kinds %}
+    <nav class="ab-memory-kinds" aria-label="{{ 'Filtrar por tipo'|t }}">
+      {% for item in kinds %}
+        <a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
+      {% endfor %}
+    </nav>
+  {% endif %}
+
   {% if list_url and workspace_label %}
     <form class="ab-memory-search" method="get" action="{{ list_url }}">
-      <label for="ab-memory-q">{{ 'Buscar'|t }}</label>
-      <input id="ab-memory-q" type="search" name="q" value="{{ q }}">
+      <label class="ab-visually-hidden" for="ab-memory-q">{{ 'Buscar'|t }}</label>
+      <input id="ab-memory-q" type="search" name="q" value="{{ q }}" placeholder="{{ 'Buscar título ou conteúdo'|t }}">
       {% if status %}
         <input type="hidden" name="status" value="{{ status }}">
       {% endif %}
@@ -42,6 +66,9 @@
         <input type="hidden" name="kind" value="{{ kind }}">
       {% endif %}
       <button class="ab-button" type="submit">{{ 'Buscar'|t }}</button>
+      {% if status or kind or q %}
+        <a href="{{ list_url }}">{{ 'Limpar filtros'|t }}</a>
+      {% endif %}
     </form>
   {% endif %}
 
@@ -58,15 +85,42 @@
   {% elseif items %}
     <ul class="ab-memory-items">
       {% for item in items %}
-        <li class="ab-card">
-          <a href="{{ item.url }}">{{ item.title }}</a>
-          <span class="ab-memory-status">{{ item.status }}</span>
-          <span class="ab-memory-kind">{{ item.kind }}</span>
-          <span class="ab-memory-source">{{ item.source }}</span>
-          <span class="ab-memory-revision">{{ item.revision }}</span>
+        <li class="ab-memory-card ab-memory-card--{{ item.kind_key }}">
+          <span class="ab-memory-card__mark" aria-hidden="true">{{ item.mark }}</span>
+          <div class="ab-memory-card__body">
+            <div class="ab-memory-card__row">
+              <a class="ab-memory-card__title" href="{{ item.url }}">{{ item.title }}</a>
+              {% if item.when %}
+                <time>{{ item.when }}</time>
+              {% endif %}
+            </div>
+            {% if item.excerpt %}
+              <p class="ab-memory-card__excerpt">{{ item.excerpt }}</p>
+            {% endif %}
+            <p class="ab-memory-card__meta">
+              <span class="ab-memory-status ab-memory-status--{{ item.status_key }}">{{ item.status }}</span>
+              <span class="ab-memory-kind">{{ item.kind }}</span>
+              {% if item.board %}
+                <span>{{ item.board }}</span>
+              {% endif %}
+              <span class="ab-memory-source">{{ item.source }}</span>
+              <span class="ab-memory-revision">{{ item.revision }}</span>
+              {% if item.author %}
+                <span>{{ item.author }}</span>
+              {% endif %}
+            </p>
+            {% if item.tags %}
+              <ul class="ab-memory-tags" aria-label="{{ 'Tags'|t }}">
+                {% for tag in item.tags %}
+                  <li>{{ tag }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </div>
         </li>
       {% endfor %}
     </ul>
+    <p class="ab-memory-shown">{{ 'Mostrando @count'|t({'@count': items|length}) }}</p>
   {% elseif filter_empty %}
     <div class="ab-state ab-state--empty" role="status">
       <h3>{{ 'Nenhum resultado'|t }}</h3>

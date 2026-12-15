@@ -93,15 +93,27 @@ final class AgentController implements ContainerInjectionInterface {
         continue;
       }
       $live = $this->liveCount($agent, $facts);
+      $label = (string) $agent->label();
+      $description = $agent->get('description')->getString();
+      if (mb_strtolower($description) === mb_strtolower($label)) {
+        $description = '';
+      }
+      $key = $this->activityKey($agent, $facts);
+      $attention = (int) ($facts['attention'][(int) $agent->id()] ?? 0);
       $items[] = [
-        'label' => (string) $agent->label(),
+        'label' => $label,
         'url' => Url::fromRoute('ab_ui.agent_view', [
           'uuid' => $agent->uuid(),
         ])->toString(),
         'status' => $this->statusLabel($agent),
         'limit' => $agent->get('concurrency_limit')->getString(),
-        'activity' => $this->activityLabel($this->activityKey($agent, $facts)),
+        'activity' => $this->activityLabel($key),
         'live' => $live > 1 ? (string) $live : '',
+        'description' => $description,
+        'capabilities' => trim($agent->get('capabilities')->getString()),
+        'mark' => mb_strtoupper(mb_substr($label, 0, 1)),
+        'tone' => $key !== '' ? $key : 'off',
+        'attention' => $attention > 0,
       ];
     }
     $cache = $this->cacheMeta($workspace);
@@ -117,7 +129,7 @@ final class AgentController implements ContainerInjectionInterface {
       '#enabled' => $enabled,
       '#work' => $work,
       '#filters' => $this->filterLinks($q, $enabled, $work),
-      '#counts' => $this->countLines($agents, $facts),
+      '#counts' => $this->countLines($agents, $facts, $q, $enabled, $work),
       '#filter_empty' => $agents !== [] && $items === [],
       '#list_url' => Url::fromRoute('ab_ui.agents')->toString(),
       '#cache' => $cache,
@@ -373,19 +385,25 @@ final class AgentController implements ContainerInjectionInterface {
    *   Agents already loaded for this workspace.
    * @param array<string, mixed> $facts
    *   Execution counts for the workspace.
+   * @param string $q
+   *   Search text kept on the count links.
+   * @param string $enabled
+   *   Enabled filter, or an empty string.
+   * @param string $work
+   *   Activity filter, or an empty string.
    *
-   * @return list<array{label: string, value: string}>
+   * @return list<array{label: string, value: string, url: string}>
    *   One integer per allowed count.
    */
-  private function countLines(array $agents, array $facts): array {
-    $enabled = 0;
+  private function countLines(array $agents, array $facts, string $q, string $enabled, string $work): array {
+    $enabled_total = 0;
     $disabled = 0;
     $running = 0;
     $waiting = 0;
     $idle = 0;
     foreach ($agents as $agent) {
       if ((int) $agent->get('enabled')->getString() === 1) {
-        $enabled++;
+        $enabled_total++;
       }
       else {
         $disabled++;
@@ -402,17 +420,59 @@ final class AgentController implements ContainerInjectionInterface {
       }
     }
     return [
-      ['label' => (string) $this->t('Habilitados'), 'value' => (string) $enabled],
-      ['label' => (string) $this->t('Desabilitados'), 'value' => (string) $disabled],
-      ['label' => (string) $this->t('Em execução'), 'value' => (string) $running],
+      [
+        'label' => (string) $this->t('Habilitados'),
+        'value' => (string) $enabled_total,
+        'url' => $this->agentUrl([
+          'q' => $q,
+          'enabled' => '1',
+          'work' => $work,
+        ]),
+      ],
+      [
+        'label' => (string) $this->t('Desabilitados'),
+        'value' => (string) $disabled,
+        'url' => $this->agentUrl([
+          'q' => $q,
+          'enabled' => '0',
+          'work' => $work,
+        ]),
+      ],
+      [
+        'label' => (string) $this->t('Em execução'),
+        'value' => (string) $running,
+        'url' => $this->agentUrl([
+          'q' => $q,
+          'enabled' => $enabled,
+          'work' => 'running',
+        ]),
+      ],
       [
         'label' => (string) $this->t('Aguardando informação'),
         'value' => (string) $waiting,
+        'url' => $this->agentUrl([
+          'q' => $q,
+          'enabled' => $enabled,
+          'work' => 'waiting',
+        ]),
       ],
-      ['label' => (string) $this->t('Aguardando tarefa'), 'value' => (string) $idle],
+      [
+        'label' => (string) $this->t('Aguardando tarefa'),
+        'value' => (string) $idle,
+        'url' => $this->agentUrl([
+          'q' => $q,
+          'enabled' => $enabled,
+          'work' => 'idle',
+        ]),
+      ],
       [
         'label' => (string) $this->t('Sem continuação'),
         'value' => (string) $facts['attention_total'],
+        'url' => $this->agentUrl([
+          'q' => $q,
+          'enabled' => $enabled,
+          'work' => 'attention',
+        ]),
       ],
     ];
   }

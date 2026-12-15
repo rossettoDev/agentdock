@@ -107,6 +107,11 @@ final class AbUiHooks {
           'error' => '',
           'empty' => '',
           'count' => 0,
+          'published_count' => 0,
+          'archived_count' => 0,
+          'published_url' => '',
+          'archived_url' => '',
+          'kinds' => [],
         ],
       ],
       'ab_ui_memory_view' => [

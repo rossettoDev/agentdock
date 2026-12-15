@@ -3,14 +3,16 @@
 O que fazer agora. O histórico com transcrições está congelado em `docs/implementation-status.md`. Evidência nova é uma linha aqui, sem colar a saída do PHPUnit.
 
 **Atualizado:** 2026-12-15
-**Marco:** Busca híbrida
-**Próxima história:** F2-US-39/T01. A captura já publica, e arquivar tira da busca sem apagar o histórico.
+**Marco:** Handoff de sessão
+**Próxima história:** F2-US-39/T02. O handoff fica especificado, um por sessão e distinto da lease.
 
 ## Feito no M9
 
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Handoff de sessão, 2026-12-15: especificação em `docs/phase2/F2-US-39-T01-handoff.md`. Um handoff aberto por sessão, aceite exclusivo, sem token de lease e sem contexto privado do executor. A lease continua a única reserva da tarefa. Sem tabela, rota nem teste novo.
 
 Retirada da captura, 2026-12-15: `MemoryCaptureKernelTest::testArchiveDropsSearchAndLeavesNoDraft` OK (arquivo com 2 testes, 105 asserções). Arquivar tira da busca padrão, conserva a revisão e não deixa rascunho. O agente não arquiva. Capturar de novo a mesma entrega não republica.
 

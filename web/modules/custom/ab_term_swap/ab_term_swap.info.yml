@@ -1,0 +1,5 @@
+name: 'Troca de termo'
+type: module
+description: 'Troca temporariamente um termo na exibição do site quando uma opção está marcada.'
+package: AgentDock
+core_version_requirement: ^11

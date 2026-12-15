@@ -1,6 +1,6 @@
 /**
  * @file
- * Collapses the navigation and opens the notification panel.
+ * Collapses the navigation to an icon rail and opens the notification panel.
  */
 
 (function (Drupal, once) {
@@ -9,8 +9,34 @@
     attach(context) {
       once('ab-shell', '.ab-app', context).forEach((app) => {
         const navButton = app.querySelector('[data-ab-nav-toggle]');
+        const railButton = app.querySelector('[data-ab-sidebar-toggle]');
         const sidebar = app.querySelector('#ab-sidebar');
         const narrow = window.matchMedia('(max-width: 768px)');
+        const railKey = 'ab-sidebar';
+        const storedRail = () => {
+          try {
+            return window.localStorage.getItem(railKey) === 'collapsed';
+          }
+          catch (error) {
+            return false;
+          }
+        };
+        const syncRail = (collapsed) => {
+          if (!railButton) {
+            return;
+          }
+          railButton.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+          const label = railButton.querySelector('[data-ab-sidebar-toggle-label]');
+          const next = collapsed ? railButton.getAttribute('data-label-expand') : railButton.getAttribute('data-label-collapse');
+          if (label && next) {
+            label.textContent = next;
+          }
+        };
+        const applyStoredRail = () => {
+          const collapsed = !narrow.matches && storedRail();
+          app.classList.toggle('is-sidebar-collapsed', collapsed);
+          syncRail(collapsed);
+        };
         const collapseForNarrow = () => {
           if (!navButton || !narrow.matches) {
             return;
@@ -18,10 +44,17 @@
           app.classList.add('is-nav-collapsed');
           navButton.setAttribute('aria-expanded', 'false');
         };
+        applyStoredRail();
         collapseForNarrow();
         if (typeof narrow.addEventListener === 'function') {
-          narrow.addEventListener('change', collapseForNarrow);
+          narrow.addEventListener('change', () => {
+            collapseForNarrow();
+            applyStoredRail();
+          });
         }
+        window.setTimeout(() => {
+          app.classList.add('is-sidebar-ready');
+        }, 50);
         if (navButton) {
           navButton.addEventListener('click', () => {
             const collapsed = app.classList.toggle('is-nav-collapsed');
@@ -34,6 +67,19 @@
             }
             else {
               navButton.focus();
+            }
+          });
+        }
+        if (railButton) {
+          railButton.addEventListener('click', () => {
+            const collapsed = !app.classList.contains('is-sidebar-collapsed');
+            app.classList.toggle('is-sidebar-collapsed', collapsed);
+            syncRail(collapsed);
+            try {
+              window.localStorage.setItem(railKey, collapsed ? 'collapsed' : 'expanded');
+            }
+            catch (error) {
+              // The choice still applies for this page when storage is blocked.
             }
           });
         }

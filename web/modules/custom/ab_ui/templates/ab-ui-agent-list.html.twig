@@ -7,22 +7,27 @@
  */
 #}
 <div class="ab-agent-list">
-  {% if workspace_label %}
-    <p class="ab-workspace-current">{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
-  {% else %}
-    <p class="ab-workspace-current">{{ 'Nenhum workspace selecionado.'|t }}</p>
-  {% endif %}
-
-  {% if add_url %}
-    <p>
-      <a class="ab-button" href="{{ add_url }}">{{ 'Criar agente'|t }}</a>
-    </p>
-  {% endif %}
+  <header class="ab-agent-list__hero">
+    <div>
+      {% if workspace_label %}
+        <h1>{{ 'Agentes'|t }}</h1>
+        <p>{{ 'Workspace atual: @name'|t({'@name': workspace_label}) }}</p>
+      {% else %}
+        <p class="ab-workspace-current">{{ 'Nenhum workspace selecionado.'|t }}</p>
+      {% endif %}
+    </div>
+    {% if add_url %}
+      <a class="ab-button ab-agent-list__add" href="{{ add_url }}">{{ 'Criar agente'|t }}</a>
+    {% endif %}
+  </header>
 
   {% if counts %}
     <ul class="ab-agent-counts">
       {% for count in counts %}
-        <li>{{ count.label }}: {{ count.value }}</li>
+        <li>
+          <strong>{{ count.value }}</strong>
+          <a href="{{ count.url }}">{{ count.label }}</a>
+        </li>
       {% endfor %}
     </ul>
   {% endif %}
@@ -37,8 +42,8 @@
 
   {% if list_url %}
     <form class="ab-agent-search" method="get" action="{{ list_url }}">
-      <label for="ab-agent-q">{{ 'Buscar'|t }}</label>
-      <input id="ab-agent-q" type="search" name="q" value="{{ q }}">
+      <label class="ab-visually-hidden" for="ab-agent-q">{{ 'Buscar'|t }}</label>
+      <input id="ab-agent-q" type="search" name="q" value="{{ q }}" placeholder="{{ 'Buscar agentes'|t }}">
       {% if enabled != '' %}
         <input type="hidden" name="enabled" value="{{ enabled }}">
       {% endif %}
@@ -46,28 +51,45 @@
         <input type="hidden" name="work" value="{{ work }}">
       {% endif %}
       <button class="ab-button" type="submit">{{ 'Buscar'|t }}</button>
+      {% if q or enabled != '' or work %}
+        <a href="{{ list_url }}">{{ 'Limpar filtros'|t }}</a>
+      {% endif %}
     </form>
   {% endif %}
 
   {% if items %}
     <ul class="ab-agent-items">
       {% for item in items %}
-        <li class="ab-card">
-          <a href="{{ item.url }}">{{ item.label }}</a>
-          <span class="ab-agent-status">{{ item.status }}</span>
-          {% if item.activity %}
-            <span class="ab-badge">{{ item.activity }}</span>
-          {% endif %}
-          {% if item.live %}
-            <span class="ab-agent-live">{{ '@count execuções'|t({'@count': item.live}) }}</span>
-          {% endif %}
-          <span class="ab-agent-limit">{{ 'Limite: @limit'|t({'@limit': item.limit}) }}</span>
+        <li class="ab-agent-row ab-agent-row--{{ item.tone }}">
+          <span class="ab-agent-row__mark" aria-hidden="true">{{ item.mark }}</span>
+          <div class="ab-agent-row__body">
+            <a class="ab-agent-row__title" href="{{ item.url }}">{{ item.label }}</a>
+            {% if item.description %}
+              <p class="ab-agent-row__description">{{ item.description }}</p>
+            {% endif %}
+            <p class="ab-agent-row__meta">
+              <span class="ab-agent-status">{{ item.status }}</span>
+              {% if item.activity %}
+                <span class="ab-badge">{{ item.activity }}</span>
+              {% endif %}
+              {% if item.capabilities %}
+                <span>{{ item.capabilities }}</span>
+              {% endif %}
+              {% if item.live %}
+                <span class="ab-agent-live">{{ '@count execuções'|t({'@count': item.live}) }}</span>
+              {% endif %}
+              <span class="ab-agent-limit">{{ 'Limite: @limit'|t({'@limit': item.limit}) }}</span>
+              {% if item.attention %}
+                <span class="ab-agent-attention">{{ 'Sem continuação'|t }}</span>
+              {% endif %}
+            </p>
+          </div>
         </li>
       {% endfor %}
     </ul>
   {% elseif filter_empty %}
-    <p>{{ 'Nenhum agente com este filtro.'|t }}</p>
+    <p class="ab-agent-list__empty">{{ 'Nenhum agente com este filtro.'|t }}</p>
   {% elseif workspace_label %}
-    <p>{{ 'Nenhum agente neste workspace.'|t }}</p>
+    <p class="ab-agent-list__empty">{{ 'Nenhum agente neste workspace.'|t }}</p>
   {% endif %}
 </div>

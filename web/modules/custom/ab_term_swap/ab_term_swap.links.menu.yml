@@ -1,0 +1,6 @@
+ab_term_swap.settings:
+  title: 'Troca de termo'
+  description: 'Troca um termo na exibição do site enquanto a opção estiver marcada.'
+  parent: system.admin_config_content
+  route_name: ab_term_swap.settings
+  weight: 50

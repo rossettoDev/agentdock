@@ -76,7 +76,7 @@ class MemoryUiTest extends BrowserTestBase {
 
     $this->seedMemory($ada, $workspace, $board, 'Decisão do claim', 'Usamos claim atômico.', 'decision', 'published');
     $this->seedMemory($ada, $workspace, $board, 'Lição arquivada', 'Registro antigo.', 'lesson', 'archived');
-    
+
     // Ensure memory entries are visible in the UI.
     $this->getSession()->reload();
 
@@ -88,6 +88,8 @@ class MemoryUiTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Arquivada');
     $this->assertSession()->pageTextContains('Manual');
     $this->assertSession()->pageTextContains('Revisão 1');
+    $this->assertSession()->pageTextContains('Quadro Ada');
+    $this->assertSession()->pageTextContains('Usamos claim atômico.');
 
     $this->drupalGet('memory', ['query' => ['status' => 'published']]);
     $this->assertSession()->linkExists('Decisão do claim');

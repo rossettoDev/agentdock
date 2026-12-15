@@ -1,0 +1,7 @@
+ab_term_swap.settings:
+  path: '/admin/config/content/troca-de-termo'
+  defaults:
+    _form: '\Drupal\ab_term_swap\Form\TermSwapSettingsForm'
+    _title: 'Troca de termo'
+  requirements:
+    _permission: 'administer term swap'

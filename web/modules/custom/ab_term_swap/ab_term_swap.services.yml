@@ -1,0 +1,8 @@
+services:
+  Drupal\ab_term_swap\TermSwapper: ~
+  Drupal\ab_term_swap\EventSubscriber\TermSwapSubscriber:
+    arguments:
+      - '@config.factory'
+      - '@Drupal\ab_term_swap\TermSwapper'
+    tags:
+      - { name: event_subscriber }

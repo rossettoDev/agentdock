@@ -80,6 +80,7 @@ class ShellNavigationUiTest extends BrowserTestBase {
     $form = $this->assertSession()->elementExists('css', 'form.ab-workspace-selector');
     $this->assertStringNotContainsString('workspace=', (string) $form->getAttribute('action'));
     $this->assertSession()->elementExists('css', '[data-ab-nav-toggle][aria-expanded="true"]');
+    $this->assertSession()->elementExists('css', '[data-ab-sidebar-toggle][aria-expanded="true"][aria-controls="ab-sidebar"]');
     $this->assertSession()->elementExists('css', '[data-ab-bell][aria-expanded="false"]');
     $this->assertSession()->elementExists('css', '#ab-context[hidden]');
     $this->assertSession()->pageTextContains('Nenhuma menção neste workspace.');

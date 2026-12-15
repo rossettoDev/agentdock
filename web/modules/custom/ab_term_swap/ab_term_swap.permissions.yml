@@ -1,0 +1,4 @@
+administer term swap:
+  title: 'Administrar a troca de termo'
+  description: 'Ativa e configura a troca temporária de um termo em todo o site.'
+  restrict access: true

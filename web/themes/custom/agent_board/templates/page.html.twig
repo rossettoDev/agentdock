@@ -7,18 +7,26 @@
 <div class="ab-layout is-fluid">
   {% if shell_nav %}
     <div class="ab-app">
+      <script>
+        try {
+          if (window.matchMedia('(min-width: 769px)').matches && window.localStorage.getItem('ab-sidebar') === 'collapsed') {
+            document.currentScript.parentElement.classList.add('is-sidebar-collapsed');
+          }
+        }
+        catch (error) {}
+      </script>
       <aside id="ab-sidebar" class="ab-sidebar">
         <div class="ab-logo">
-          <a href="{{ front_page }}"><span class="ab-logo__mark" aria-hidden="true">◈</span> {{ site_name|default('AgentDock') }}</a>
+          <a href="{{ front_page }}" title="{{ site_name|default('AgentDock') }}"><span class="ab-logo__mark" aria-hidden="true">◈</span> <span class="ab-logo__name">{{ site_name|default('AgentDock') }}</span></a>
         </div>
         <nav class="ab-sidebar__nav" aria-label="{{ 'Principal'|t }}">
           <ul>
             {% for item in shell_nav %}
               <li>
                 {% set icon = item.icon|default('board') %}
-                <a href="{{ item.url }}"{% if item.active %} class="is-active" aria-current="page"{% endif %}>
+                <a href="{{ item.url }}" title="{{ item.label }}"{% if item.active %} class="is-active" aria-current="page"{% endif %}>
                   <span class="ab-nav-icon" aria-hidden="true">{% include 'agent_board:ab-icon' with {name: icon} only %}</span>
-                  {{ item.label }}
+                  <span class="ab-nav-label">{{ item.label }}</span>
                 </a>
               </li>
             {% endfor %}
@@ -29,24 +37,30 @@
           <ul class="ab-sidebar__boards">
             {% for board in shell_boards %}
               <li>
-                <a href="{{ board.url }}"{% if board.active %} class="is-active" aria-current="page"{% endif %}>{{ board.label }}</a>
+                <a href="{{ board.url }}" title="{{ board.label }}"{% if board.active %} class="is-active" aria-current="page"{% endif %}><span class="ab-nav-label">{{ board.label }}</span></a>
               </li>
             {% endfor %}
           </ul>
         {% endif %}
         {% if shell_add_board %}
           <p class="ab-sidebar__add">
-            <a href="{{ shell_add_board }}">{{ 'Novo board'|t }}</a>
+            <a href="{{ shell_add_board }}" title="{{ 'Novo board'|t }}"><span class="ab-nav-label">{{ 'Novo board'|t }}</span></a>
           </p>
         {% endif %}
-        {% if shell_account %}
-          <div class="ab-sidebar__foot">
-            <a class="ab-profile" href="{{ shell_account_url }}">
+        <div class="ab-sidebar__foot">
+          {% if shell_account %}
+            <a class="ab-profile" href="{{ shell_account_url }}" title="{{ shell_account }}">
               <span class="ab-avatar__mark" aria-hidden="true">{{ shell_account|first|upper }}</span>
-              <span><strong>{{ shell_account }}</strong><small>{{ 'Minha conta'|t }}</small></span>
+              <span class="ab-profile__text"><strong>{{ shell_account }}</strong><small>{{ 'Minha conta'|t }}</small></span>
             </a>
-          </div>
-        {% endif %}
+          {% endif %}
+          <button type="button" class="ab-sidebar__toggle" data-ab-sidebar-toggle aria-expanded="true" aria-controls="ab-sidebar" data-label-collapse="{{ 'Recolher menu'|t }}" data-label-expand="{{ 'Expandir menu'|t }}">
+            <svg class="ab-sidebar__chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="ab-visually-hidden" data-ab-sidebar-toggle-label>{{ 'Recolher menu'|t }}</span>
+          </button>
+        </div>
       </aside>
 
       <div class="ab-main">

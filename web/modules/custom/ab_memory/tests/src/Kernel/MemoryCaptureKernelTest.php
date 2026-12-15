@@ -15,6 +15,7 @@ use Drupal\ab_board\Entity\Task;
 use Drupal\ab_board\TaskManager;
 use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Authorization\HumanActorContextFactory;
+use Drupal\ab_core\Authorization\ScopedOperationDeniedException;
 use Drupal\ab_core\Authorization\ScopedResourceNotFoundException;
 use Drupal\ab_core\Authorization\WorkspacePermission;
 use Drupal\ab_core\Entity\Workspace;
@@ -179,6 +180,65 @@ class MemoryCaptureKernelTest extends KernelTestBase {
   }
 
   /**
+   * Archiving a capture drops it from search and keeps the revision.
+   */
+  public function testArchiveDropsSearchAndLeavesNoDraft(): void {
+    [$ada, $workspace, $board] = $this->fixture('Retirada');
+    $human = $this->human($ada, $workspace);
+    $agent = $this->agents()->create($workspace, 'Runner', '', '', TRUE, 1);
+    $this->grants()->grant($agent, $board, [
+      WorkspacePermission::READ,
+      WorkspacePermission::WRITE,
+    ]);
+    $issued = $this->tokens()->issue($agent, [
+      AgentTokenScope::MEMORY_READ,
+      AgentTokenScope::MEMORY_WRITE,
+    ]);
+    $actor = new ActorContext(
+      ActorContext::TYPE_AGENT,
+      (string) $agent->uuid(),
+      (string) $workspace->uuid(),
+      [],
+      $issued->publicId,
+    );
+    $task = $this->tasks()->create($board, ['title' => 'Retirar da busca']);
+    $execution = $this->execution($workspace, $task, $agent, 'submitted', 'A entrega registra retiradabusca no quadro.');
+    $captured = $this->capture()->captureExecution($actor, (string) $execution->uuid());
+    $this->assertTrue($captured->created);
+    $this->assertSame('published', $captured->record->status);
+    $this->assertSame(1, $this->revisionCount($captured->record->uuid));
+    $hits = $this->memory()->listVisible($human, ['q' => 'retiradabusca']);
+    $this->assertCount(1, $hits);
+
+    try {
+      $this->memory()->archive($actor, $captured->record->uuid, $captured->record->version);
+      $this->fail('An agent archived memory.');
+    }
+    catch (ScopedOperationDeniedException) {
+      $this->assertSame('published', $this->memory()->get($human, $captured->record->uuid)->status);
+    }
+
+    $archived = $this->memory()->archive($human, $captured->record->uuid, $captured->record->version);
+    $this->assertSame('archived', $archived->status);
+    $this->assertSame($captured->record->contentMarkdown, $archived->contentMarkdown);
+    $this->assertSame(1, $this->revisionCount($archived->uuid));
+    $this->assertSame(0, $this->draftCount());
+    $this->assertSame(1, $this->entryCount());
+    $this->assertSame([], $this->memory()->listVisible($human, ['q' => 'retiradabusca']));
+    $kept = $this->memory()->get($human, $archived->uuid);
+    $this->assertSame('archived', $kept->status);
+    $this->assertSame($captured->record->contentMarkdown, $kept->contentMarkdown);
+
+    $again = $this->capture()->captureExecution($actor, (string) $execution->uuid());
+    $this->assertFalse($again->created);
+    $this->assertSame($archived->uuid, $again->record->uuid);
+    $this->assertSame('archived', $again->record->status);
+    $this->assertSame(1, $this->entryCount());
+    $this->assertSame(0, $this->draftCount());
+    $this->assertSame([], $this->memory()->listVisible($human, ['q' => 'retiradabusca']));
+  }
+
+  /**
    * Creates owner, workspace and board fixtures.
    *
    * @return array{0: \Drupal\user\Entity\User, 1: \Drupal\ab_core\Entity\Workspace, 2: \Drupal\ab_board\Entity\Board}
@@ -298,6 +358,33 @@ class MemoryCaptureKernelTest extends KernelTestBase {
     $manager = $this->container->get(AgentTokenManager::class);
     $this->assertInstanceOf(AgentTokenManager::class, $manager);
     return $manager;
+  }
+
+  /**
+   * Counts revisions of one memory entry.
+   */
+  private function revisionCount(string $memoryUuid): int {
+    $entryId = (int) $this->container->get('database')->select('ab_memory_entry', 'e')
+      ->fields('e', ['id'])
+      ->condition('uuid', $memoryUuid)
+      ->execute()
+      ->fetchField();
+    return (int) $this->container->get('database')->select('ab_memory_revision', 'r')
+      ->condition('entry_id', $entryId)
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+  }
+
+  /**
+   * Counts entries left in draft.
+   */
+  private function draftCount(): int {
+    return (int) $this->container->get('database')->select('ab_memory_entry', 'e')
+      ->condition('status', 'draft')
+      ->countQuery()
+      ->execute()
+      ->fetchField();
   }
 
   /**

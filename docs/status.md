@@ -4,13 +4,15 @@ O que fazer agora. O histórico com transcrições está congelado em `docs/impl
 
 **Atualizado:** 2026-12-15
 **Marco:** Busca híbrida
-**Próxima história:** F2-US-37/T02. A captura já publica na hora e não grava duplicata.
+**Próxima história:** F2-US-39/T01. A captura já publica, e arquivar tira da busca sem apagar o histórico.
 
 ## Feito no M9
 
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Retirada da captura, 2026-12-15: `MemoryCaptureKernelTest::testArchiveDropsSearchAndLeavesNoDraft` OK (arquivo com 2 testes, 105 asserções). Arquivar tira da busca padrão, conserva a revisão e não deixa rascunho. O agente não arquiva. Capturar de novo a mesma entrega não republica.
 
 Captura assistida, 2026-12-15: `MemoryCaptureKernelTest::testCapturePublishesOnceAndSkipsDuplicates` OK (60 asserções). Entrega submetida e evento nascem published e entram na busca lexical; a mesma origem ou o mesmo texto devolve a entry já gravada; execução em andamento e segredo não gravam. Rota `POST .../memory/capture`.
 

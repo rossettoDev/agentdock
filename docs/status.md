@@ -2,15 +2,17 @@
 
 O que fazer agora. O histórico com transcrições está congelado em `docs/implementation-status.md`. Evidência nova é uma linha aqui, sem colar a saída do PHPUnit.
 
-**Atualizado:** 2026-12-04
-**Marco:** Lease lifecycle
-**Próxima história:** a definir. US-38, em `docs/backlog-ui-m10.md`, está feita.
+**Atualizado:** 2026-12-15
+**Marco:** Busca híbrida
+**Próxima história:** F2-US-38/T02. A T03 continua bloqueada até a prova melhorar o baseline.
 
 ## Feito no M9
 
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Baseline lexical, 2026-12-15: `MemorySearchKernelTest::testLexicalBaselineDataset` OK (26 asserções). Corpus sintético, 11 de 16 alvos em primeiro lugar; falhas de acento e flexão em `docs/phase2/F2-US-38-T01-baseline.md`. Custo zero de provedor. Texto não sai do workspace.
 
 Ordem das mensagens, 2026-12-04: `MessageKernelTest` (created monotônico, ordem por id, webhook após commit) OK. Causa: `getRequestTime()` (início do request) em posts longos de agente; não era skew de relógio. `created` passa a `getCurrentTime()` com clamp; listagem por `id`; webhooks após commit; `drush updb` (`ab_communication_update_11004`).
 

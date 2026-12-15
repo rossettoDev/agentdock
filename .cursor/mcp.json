@@ -1,8 +1,7 @@
 {
   "mcpServers": {
     "agentdock": {
-      "command": "php",
-      "args": ["tools/mcp-adapter/cursor.php"]
+      "command": "/home/rossetto/agentdock/.cursor/agentdock-mcp.sh"
     }
   }
 }

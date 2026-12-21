@@ -145,6 +145,15 @@ final class ToolCatalog {
           'maxLength' => 64,
           'description' => 'Date-time, or null to clear the due date.',
         ],
+        'document_ids' => [
+          'type' => 'array',
+          'maxItems' => 10,
+          'description' => 'Replacement list of document UUIDs on the same board. Omit to leave the list unchanged. Empty clears it. Requires documents:read.',
+          'items' => [
+            'type' => 'string',
+            'format' => 'uuid',
+          ],
+        ],
       ], ['task_id', 'idempotency_key', 'version']),
       self::tool('claim_task', 'Claim a ready task. Returns lease_token once, plus lease_expires_at, lease_ttl_seconds and heartbeat_interval_seconds. Call renew_lease about every heartbeat_interval_seconds; renew sets expiry to now + lease_ttl_seconds. lease_expired / lease_token_stale / execution_not_active mean re-claim.', [
         'task_id' => $uuid + ['description' => 'Task UUID.'],
@@ -393,6 +402,71 @@ final class ToolCatalog {
           'maxLength' => 500,
         ],
       ], ['memory_id', 'idempotency_key', 'version']),
+      self::tool('list_documents', 'List architecture documents on one board. Requires documents:read. Archived documents stay out unless status is archived.', [
+        'board_id' => $uuid + ['description' => 'Board UUID.'],
+        'status' => [
+          'type' => 'string',
+          'enum' => ['published', 'archived'],
+          'description' => 'Status filter. The API defaults to published.',
+        ],
+        'cursor' => $cursor,
+        'limit' => $limit,
+      ], ['board_id']),
+      self::tool('get_document', 'Read one architecture document, including an archived one the caller can see. Requires documents:read.', [
+        'document_id' => $uuid + ['description' => 'Document UUID.'],
+      ], ['document_id']),
+      self::tool('publish_document', 'Publish an architecture document on a board. Authorship comes from the process credential. Requires documents:write. There is no archive tool.', [
+        'idempotency_key' => $key,
+        'board_id' => $uuid + ['description' => 'Board UUID.'],
+        'title' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 255,
+        ],
+        'content_markdown' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 262144,
+          'description' => 'Markdown body, at most 256 KiB.',
+        ],
+        'slug' => [
+          'type' => 'string',
+          'maxLength' => 80,
+          'description' => 'Optional slug, unique on the board. Omitted slugs are derived from the title.',
+        ],
+        'change_reason' => [
+          'type' => 'string',
+          'maxLength' => 500,
+        ],
+      ], ['idempotency_key', 'board_id', 'title', 'content_markdown']),
+      self::tool('revise_document', 'Revise a published architecture document. Requires documents:write. Creates a new immutable revision. Does not archive.', [
+        'document_id' => $uuid + ['description' => 'Document UUID.'],
+        'idempotency_key' => $key,
+        'version' => [
+          'type' => 'integer',
+          'minimum' => 1,
+          'description' => 'Document version. Sent as If-Match and in the body.',
+        ],
+        'title' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 255,
+        ],
+        'content_markdown' => [
+          'type' => 'string',
+          'minLength' => 1,
+          'maxLength' => 262144,
+        ],
+        'slug' => [
+          'type' => 'string',
+          'maxLength' => 80,
+        ],
+        'change_reason' => [
+          'type' => 'string',
+          'maxLength' => 500,
+        ],
+      ], ['document_id', 'idempotency_key', 'version']),
+      self::tool('get_operating_guide', 'Read the current operating guide, adapter floor and missing token scopes. Call this before operating the board. Does not claim a task.', [], []),
     ];
   }
 

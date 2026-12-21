@@ -1,15 +1,16 @@
 openapi: 3.0.3
 info:
   title: AgentDock API
-  version: 1.2.0
+  version: 1.4.0
   license:
     name: GPL-2.0-or-later
     url: https://www.gnu.org/licenses/gpl-2.0.html
   description: >
     HTTP contract for AgentDock. Dates are ISO 8601 UTC. Page size defaults
     to 50 and cannot exceed 100. A body above 256 KiB returns 413. A message
-    body cannot exceed 16 KiB. A memory revision body cannot exceed 64 KiB.
-    A memory title cannot exceed 255 characters. A memory search query cannot
+    body cannot exceed 16 KiB.     A memory revision body cannot exceed 64 KiB.
+    A document markdown body cannot exceed 256 KiB. A memory title cannot
+    exceed 255 characters. A memory search query cannot
     exceed 256 characters and each excerpt cannot exceed 480 characters. The
     actor comes from authentication, never from the payload. A resource
     outside the workspace is 404. A forbidden operation on a visible resource
@@ -20,6 +21,12 @@ info:
     memory:write in addition to the Phase 1 scopes. Version 1.1.1 adds an
     optional related_memories array on Task when the caller may read memory.
     Reading related memories never claims a task or creates an execution.
+    Version 1.3.0 adds board document paths. Agent tokens may carry
+    documents:read and documents:write. getTask may include documents when
+    the caller may read them. Agents publish and revise documents; they do
+    not archive them. Version 1.4.0 adds the agent manifest. It reports the
+    adapter floor, the operating guide and the scopes missing from the
+    presented token. Reading it does not grant a scope.
 servers:
   - url: /api/agent-board/v1
 tags:
@@ -40,6 +47,16 @@ tags:
       Shared workspace memory. Agents need board grants plus memory:read or
       memory:write. Publish and archive are human-only. Export is not in this
       contract revision.
+  - name: documents
+    description: >
+      Architecture documents for one board. Agents need board grants plus
+      documents:read or documents:write. Agents publish and revise. Archive
+      stays human. The default list hides archived documents.
+  - name: agent-manifest
+    description: >
+      Operating guide and adapter floor for one workspace. Any valid
+      credential of that workspace may read it. Missing token scopes are
+      reported. They are not granted.
 security:
   - bearerAuth: []
   - cookieAuth: []
@@ -64,6 +81,32 @@ paths:
                 $ref: '#/components/schemas/WorkspacePage'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /workspaces/{workspace_id}/agent-manifest:
+    get:
+      operationId: getAgentManifest
+      tags: [agent-manifest]
+      summary: Read the operating guide and the adapter floor.
+      description: >
+        Returns the current guide, the minimum adapter version and the
+        scopes required to operate a board. An agent token keeps the scopes
+        it was issued. missing_scopes lists the gap. The read does not
+        grant a scope, claim a task or create an execution.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Manifest for this credential.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentManifest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /workspaces/{workspace_id}/boards:
     get:
       operationId: listBoards
@@ -345,8 +388,10 @@ paths:
       description: >
         When the caller holds memory:read (agents) or workspace read (humans),
         the Task may include related_memories as MemorySearchHit items. The
-        field is omitted without that scope. This read does not claim the
-        task or touch a lease.
+        field is omitted without that scope. When the caller holds
+        documents:read (agents) or workspace read (humans), the Task may
+        include documents as TaskDocument items. That field is omitted
+        without the scope. This read does not claim the task or touch a lease.
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/TaskId'
@@ -1296,6 +1341,201 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooMany'
+  /workspaces/{workspace_id}/documents:
+    get:
+      operationId: listDocuments
+      tags: [documents]
+      summary: List architecture documents on one board.
+      description: >
+        Requires the board query. The default status is published, so
+        archived documents stay out of the list. Agents need documents:read
+        and a board grant. A board outside the grant is 404.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - name: board
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Document page without markdown bodies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentSummaryPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    post:
+      operationId: createDocument
+      tags: [documents]
+      summary: Publish an architecture document.
+      description: >
+        The document is published immediately. Authorship comes from the
+        caller. Agents need documents:write and a write grant on the board.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentCreate'
+      responses:
+        '201':
+          description: The published document.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /workspaces/{workspace_id}/documents/{document_id}:
+    get:
+      operationId: getDocument
+      tags: [documents]
+      summary: Read one architecture document.
+      description: >
+        Archived documents remain readable by id. Agents need documents:read.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: The document.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: reviseDocument
+      tags: [documents]
+      summary: Revise a published architecture document.
+      description: >
+        Appends an immutable revision. Archived documents cannot be revised.
+        Agents need documents:write.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentPatch'
+      responses:
+        '200':
+          description: The revised document.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /workspaces/{workspace_id}/documents/{document_id}/archive:
+    post:
+      operationId: archiveDocument
+      tags: [documents]
+      summary: Archive a published architecture document.
+      description: Humans with write only. Agents receive 403.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentArchive'
+      responses:
+        '200':
+          description: The archived document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /workspaces/{workspace_id}/documents/{document_id}/revisions:
+    get:
+      operationId: listDocumentRevisions
+      tags: [documents]
+      summary: List revisions of one architecture document.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Revision page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentRevisionPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -1306,7 +1546,8 @@ components:
         Agent token. The query string is never accepted. Phase 1 scopes remain
         valid. Additive scopes memory:read and memory:write are required for
         memory routes; existing tokens without them receive 403/404 until
-        rotated.
+        rotated. Additive scopes documents:read and documents:write are
+        required for document routes.
     cookieAuth:
       type: apiKey
       in: cookie
@@ -1437,6 +1678,13 @@ components:
         type: string
     MemoryId:
       name: memory_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DocumentId:
+      name: document_id
       in: path
       required: true
       schema:
@@ -1777,6 +2025,15 @@ components:
           maxItems: 5
           items:
             $ref: '#/components/schemas/MemorySearchHit'
+        documents:
+          type: array
+          description: >
+            Optional documents explicitly linked to this task. Present only
+            when the caller may read documents. At most ten items. The
+            markdown body is not included.
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/TaskDocument'
     TaskCreate:
       type: object
       additionalProperties: false
@@ -1822,6 +2079,16 @@ components:
         version:
           type: integer
           minimum: 1
+        document_ids:
+          type: array
+          maxItems: 10
+          description: >
+            Replacement list of document UUIDs on the same board. Omit the
+            field to leave the list unchanged. An empty array clears it.
+            Agents also need documents:read.
+          items:
+            type: string
+            format: uuid
     TaskEnvelope:
       type: object
       required: [data]
@@ -2488,3 +2755,218 @@ components:
             $ref: '#/components/schemas/MemoryRevision'
         page:
           $ref: '#/components/schemas/Page'
+    DocumentStatus:
+      type: string
+      enum: [published, archived]
+    TaskDocument:
+      type: object
+      additionalProperties: false
+      required: [id, title, slug, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 255
+        slug:
+          type: string
+          maxLength: 80
+        status:
+          $ref: '#/components/schemas/DocumentStatus'
+    DocumentSummary:
+      type: object
+      additionalProperties: false
+      required: [id, board_id, title, slug, status, version, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        board_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 255
+        slug:
+          type: string
+          maxLength: 80
+        status:
+          $ref: '#/components/schemas/DocumentStatus'
+        version:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+    DocumentRevision:
+      type: object
+      additionalProperties: false
+      required: [version, content_markdown, content_hash, author_type, author_id, created_at]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        content_markdown:
+          type: string
+          maxLength: 262144
+        content_hash:
+          type: string
+          maxLength: 64
+        author_type:
+          type: string
+          enum: [human, agent, system]
+        author_id:
+          type: string
+        change_reason:
+          type: string
+          nullable: true
+          maxLength: 500
+        created_at:
+          type: string
+          format: date-time
+    Document:
+      type: object
+      additionalProperties: false
+      required: [id, workspace_id, board_id, title, slug, status, version, revision, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        board_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 255
+        slug:
+          type: string
+          maxLength: 80
+        status:
+          $ref: '#/components/schemas/DocumentStatus'
+        version:
+          type: integer
+          minimum: 1
+        revision:
+          $ref: '#/components/schemas/DocumentRevision'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    DocumentCreate:
+      type: object
+      additionalProperties: false
+      required: [title, content_markdown, board_id]
+      properties:
+        title:
+          type: string
+          maxLength: 255
+        content_markdown:
+          type: string
+          maxLength: 262144
+        board_id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+          maxLength: 80
+        change_reason:
+          type: string
+          maxLength: 500
+    DocumentPatch:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        title:
+          type: string
+          maxLength: 255
+        content_markdown:
+          type: string
+          maxLength: 262144
+        slug:
+          type: string
+          maxLength: 80
+        change_reason:
+          type: string
+          maxLength: 500
+        version:
+          type: integer
+          minimum: 1
+    DocumentArchive:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+    DocumentEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Document'
+    DocumentSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentSummary'
+        page:
+          $ref: '#/components/schemas/Page'
+    DocumentRevisionPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentRevision'
+        page:
+          $ref: '#/components/schemas/Page'
+    AgentManifest:
+      type: object
+      additionalProperties: false
+      required:
+        - api_version
+        - adapter_min_version
+        - guide_version
+        - required_scopes
+        - token_scopes
+        - missing_scopes
+        - guide_markdown
+      properties:
+        api_version:
+          type: string
+        adapter_min_version:
+          type: string
+          description: Oldest adapter that may operate against this guide.
+        guide_version:
+          type: string
+        required_scopes:
+          type: array
+          items:
+            type: string
+        token_scopes:
+          type: array
+          items:
+            type: string
+        missing_scopes:
+          type: array
+          items:
+            type: string
+          description: Required scopes absent from the presented token.
+        guide_markdown:
+          type: string
+          description: Current operating instructions for the agent.

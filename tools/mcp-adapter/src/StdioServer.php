@@ -145,6 +145,7 @@ final class StdioServer {
       throw new ProtocolException(-32602, 'Invalid arguments.');
     }
     $version = in_array($requested, self::VERSIONS, TRUE) ? $requested : self::PROTOCOL;
+    $instructions = $this->gateway->instructions();
     $this->ready = TRUE;
     $this->result($id, [
       'protocolVersion' => $version,
@@ -152,9 +153,9 @@ final class StdioServer {
       'serverInfo' => [
         'name' => 'agent-board',
         'title' => 'Agent Board',
-        'version' => '1.0.0',
+        'version' => AdapterVersion::CURRENT,
       ],
-      'instructions' => 'This process is one agent credential. It does not store the lease or renew it again. After claim_task, call renew_lease about every heartbeat_interval_seconds; each renew sets expiry to now + lease_ttl_seconds. Use a new idempotency key every time. lease_expired, lease_token_stale or execution_not_active mean re-claim. active_execution is only a live lease; last_execution is history. Closing this process does not cancel an execution. Creating a task leaves it in backlog. Publishing memory and moving a column stay human.',
+      'instructions' => $instructions,
     ]);
   }
 

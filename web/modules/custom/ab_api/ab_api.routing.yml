@@ -7,6 +7,15 @@ ab_api.workspaces:
     # The controller returns 401 when the caller has no credential.
     _access: 'TRUE'
 
+ab_api.agent_manifest:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/agent-manifest'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\AgentManifestController::read'
+  methods: [GET]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+
 ab_api.boards:
   path: '/api/agent-board/v1/workspaces/{workspace_id}/boards'
   defaults:
@@ -355,3 +364,61 @@ ab_api.memory.revisions:
     # The controller returns 401 when the caller has no credential.
     _access: 'TRUE'
     memory_id: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+ab_api.document.list:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/documents'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\DocumentController::listing'
+  methods: [GET]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+
+ab_api.document.create:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/documents'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\DocumentController::createDocument'
+  methods: [POST]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+
+ab_api.document.get:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/documents/{document_id}'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\DocumentController::view'
+  methods: [GET]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+    document_id: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+ab_api.document.revise:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/documents/{document_id}'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\DocumentController::revise'
+  methods: [PATCH]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+    document_id: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+ab_api.document.archive:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/documents/{document_id}/archive'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\DocumentController::archive'
+  methods: [POST]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+    document_id: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+ab_api.document.revisions:
+  path: '/api/agent-board/v1/workspaces/{workspace_id}/documents/{document_id}/revisions'
+  defaults:
+    _controller: '\Drupal\ab_api\Controller\DocumentController::revisions'
+  methods: [GET]
+  requirements:
+    # The controller returns 401 when the caller has no credential.
+    _access: 'TRUE'
+    document_id: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'

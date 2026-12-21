@@ -89,6 +89,20 @@ services:
       - '@Drupal\ab_board\TaskManager'
       - '@Drupal\ab_agent\AgentOperationGate'
       - '@database'
+      - '@Drupal\ab_document\DocumentService'
+      - '@Drupal\ab_api\Http\DocumentProjection'
+  Drupal\ab_api\Http\TaskDocumentContext:
+    arguments:
+      - '@Drupal\ab_api\Http\ApiCaller'
+      - '@Drupal\ab_document\DocumentService'
+      - '@Drupal\ab_api\Http\DocumentProjection'
+  Drupal\ab_api\Http\DocumentProjection: {}
+  Drupal\ab_api\Http\DocumentCommands:
+    arguments:
+      - '@Drupal\ab_api\Http\ApiCaller'
+      - '@Drupal\ab_api\IdempotencyService'
+      - '@Drupal\ab_document\DocumentService'
+      - '@Drupal\ab_api\Http\DocumentProjection'
   Drupal\ab_api\Http\ColumnCommands:
     arguments:
       - '@Drupal\ab_api\Http\ApiCaller'
@@ -105,3 +119,9 @@ services:
       - '@Drupal\ab_memory\MemoryCapture'
       - '@Drupal\ab_memory\MemoryExport'
       - '@Drupal\ab_api\Http\MemoryDocument'
+  Drupal\ab_api\Http\AgentManifest:
+    arguments:
+      - '@Drupal\ab_api\Http\ApiCaller'
+      - '@Drupal\ab_agent\AgentTokenManager'
+      - '@extension.list.module'
+      - '%app.root%'

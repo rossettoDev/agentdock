@@ -10,3 +10,4 @@ dependencies:
   - ab_communication:ab_communication
   - ab_event:ab_event
   - ab_memory:ab_memory
+  - ab_document:ab_document

@@ -1,0 +1,21 @@
+{#
+/**
+ * @file
+ * Shows one architecture document as rendered Markdown.
+ */
+#}
+<article class="ab-document-view">
+  <p><a href="{{ back_url }}">{{ 'Voltar aos documentos'|t }}</a></p>
+  <h2>{{ title }}</h2>
+  <p>{{ slug }}</p>
+  <p>{{ status }}</p>
+  {% if body %}
+    <div class="ab-document-body">{{ body }}</div>
+  {% endif %}
+  {% if edit_url %}
+    <p><a href="{{ edit_url }}">{{ 'Editar'|t }}</a></p>
+  {% endif %}
+  {% if archive_form %}
+    {{ archive_form }}
+  {% endif %}
+</article>

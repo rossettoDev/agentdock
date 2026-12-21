@@ -7,6 +7,7 @@ namespace Drupal\ab_api\Controller;
 use Drupal\ab_api\Http\Catalog;
 use Drupal\ab_api\Http\ColumnCommands;
 use Drupal\ab_api\Http\TaskCommands;
+use Drupal\ab_api\Http\TaskDocumentContext;
 use Drupal\ab_api\Http\TaskMemoryContext;
 use Drupal\ab_api\StoredResponse;
 use Drupal\Core\Controller\ControllerBase;
@@ -31,6 +32,8 @@ final class ApiController extends ControllerBase {
     private readonly ColumnCommands $columns,
     #[Autowire(service: TaskMemoryContext::class)]
     private readonly TaskMemoryContext $taskMemory,
+    #[Autowire(service: TaskDocumentContext::class)]
+    private readonly TaskDocumentContext $taskDocuments,
   ) {}
 
   /**
@@ -111,6 +114,7 @@ final class ApiController extends ControllerBase {
   public function task(Request $request, string $workspace_id, string $task_id): JsonResponse {
     $document = $this->catalog->task($request, $workspace_id, $task_id);
     $document = $this->taskMemory->enrich($request, $workspace_id, $task_id, $document);
+    $document = $this->taskDocuments->enrich($request, $workspace_id, $task_id, $document);
     return $this->taskResponse($document);
   }
 

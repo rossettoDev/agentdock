@@ -2,7 +2,7 @@
 
 O que fazer agora. O histórico com transcrições está congelado em `docs/implementation-status.md`. Evidência nova é uma linha aqui, sem colar a saída do PHPUnit.
 
-**Atualizado:** 2026-12-15
+**Atualizado:** 2026-12-21
 **Marco:** Handoff de sessão
 **Próxima história:** F2-US-39 fechada. Isolamento, recuperação e restauração estão cobertos por teste.
 
@@ -11,6 +11,10 @@ O que fazer agora. O histórico com transcrições está congelado em `docs/impl
 US-29, US-30, US-31, US-32, US-33, US-34, US-35, US-36, US-37 e US-38 estão concluídas. M0–M8 estão concluídos no arquivo histórico.
 
 ## Última evidência
+
+Guia operacional no servidor, 2026-12-21: `ApiAgentManifestTest`, `McpAdapterTest`, `OpenApiContractTest`, `McpAdapterHttpTest` e `McpMemoryAdapterHttpTest` OK (11 testes, 362 asserções). Manifesto autenticado com guia, piso do adaptador e escopos faltantes. A leitura não concede escopo. MCP `get_operating_guide`.
+
+Documentos de arquitetura por quadro, 2026-12-17: `DocumentServiceKernelTest`, `ApiDocumentTest`, `McpAdapterTest`, `OpenApiContractTest` e `DocumentUiTest` OK (11 testes, 348 asserções). Revisão imutável, arquivo só humano, vínculo no mesmo quadro. API e MCP com `documents:read` e `documents:write`. Telas do quadro e da ficha da tarefa.
 
 Isolamento e restauração, 2026-12-15: `MemoryHandoffKernelTest::testHandoffIsolationAndExportRestore` e `MemorySchemaKernelTest` OK (4 testes, 102 asserções, com `MemoryExportKernelTest`). Um handoff aberto por sessão, aceite exclusivo, memória de outro quadro fica de fora. Restaurar recria o Markdown publicado; a segunda vez conserva. Quadro sem grant não grava. Tabela `ab_memory_handoff` via `ab_memory_update_11005`.
 

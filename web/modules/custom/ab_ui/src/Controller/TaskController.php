@@ -29,7 +29,9 @@ use Drupal\ab_ui\Form\BoardArchiveForm;
 use Drupal\ab_ui\Form\ColumnManageForm;
 use Drupal\ab_ui\Form\InputAnswerForm;
 use Drupal\ab_ui\Form\MessageComposeForm;
+use Drupal\ab_document\DocumentService;
 use Drupal\ab_ui\Form\TaskDependencyForm;
+use Drupal\ab_ui\Form\TaskDocumentForm;
 use Drupal\ab_ui\Form\TaskReorderForm;
 use Drupal\ab_ui\Form\TaskReviewForm;
 use Drupal\ab_ui\Form\TaskTransitionForm;
@@ -90,6 +92,7 @@ final class TaskController implements ContainerInjectionInterface {
     private readonly MessageService $messageService,
     private readonly MemoryService $memory,
     private readonly ClassResolverInterface $classResolver,
+    private readonly DocumentService $boardDocuments,
   ) {}
 
   /**
@@ -238,6 +241,9 @@ final class TaskController implements ContainerInjectionInterface {
       '#add_url' => $can_write && !$archived ? Url::fromRoute('ab_ui.task_add', [
         'uuid' => $board->uuid(),
       ])->toString() : '',
+      '#docs_url' => Url::fromRoute('ab_ui.board_docs', [
+        'uuid' => $board->uuid(),
+      ])->toString(),
       '#panel' => $this->panel($board, $workspace, $open, $request, $can_write, $label_of),
       '#columns' => $cancelled_only ? [] : $columns,
       '#cancelled' => $cancelled_only ? $cancelled : [],
@@ -316,6 +322,9 @@ final class TaskController implements ContainerInjectionInterface {
     $related = $workspace instanceof Workspace
       ? $this->relatedMemories($workspace, (string) $task->uuid())
       : [];
+    $documents = $workspace instanceof Workspace && $board instanceof Board
+      ? $this->linkedDocuments($workspace, $board, (string) $task->uuid())
+      : [];
     $build = [
       '#theme' => 'ab_ui_task_view',
       '#label' => (string) $task->label(),
@@ -332,6 +341,8 @@ final class TaskController implements ContainerInjectionInterface {
       '#description' => $this->markup($task->get('description')->getString()),
       '#criteria' => $this->markup($task->get('acceptance_criteria')->getString()),
       '#related_memories' => $related,
+      '#documents' => $documents,
+      '#document_form' => NULL,
       '#edit_url' => $can_write ? Url::fromRoute('ab_ui.task_edit', [
         'uuid' => $task->uuid(),
       ])->toString() : '',
@@ -358,6 +369,7 @@ final class TaskController implements ContainerInjectionInterface {
     if ($workspace instanceof Workspace && $workspace->id() !== NULL) {
       $build['#cache']['tags'][] = 'ab_workspace_messages:' . $workspace->id();
       $build['#cache']['tags'][] = 'ab_workspace_memory:' . $workspace->id();
+      $build['#cache']['tags'][] = 'ab_workspace_documents:' . $workspace->id();
     }
     if ($can_write) {
       $build['#message_form'] = $this->formBuilder->getForm(
@@ -376,6 +388,10 @@ final class TaskController implements ContainerInjectionInterface {
         TaskDependencyForm::class,
         $task->uuid(),
       );
+      $build['#document_form'] = $this->formBuilder->getForm(
+        TaskDocumentForm::class,
+        $task->uuid(),
+      );
     }
     $status = $task->get('status')->getString();
     $can_review = $workspace instanceof Workspace && $this->scope->allows(
@@ -392,6 +408,31 @@ final class TaskController implements ContainerInjectionInterface {
       );
     }
     return $build;
+  }
+
+  /**
+   * Lists documents linked to the task.
+   *
+   * @return list<array{id: string, title: string, slug: string, status: string, url: string}>
+   *   Rows for the template.
+   */
+  private function linkedDocuments(Workspace $workspace, Board $board, string $taskUuid): array {
+    try {
+      $rows = $this->boardDocuments->summariesForTask($this->actors->create($workspace), $taskUuid);
+    }
+    catch (ScopedOperationDeniedException | ScopedResourceNotFoundException) {
+      return [];
+    }
+    $items = [];
+    foreach ($rows as $row) {
+      $items[] = $row + [
+        'url' => Url::fromRoute('ab_ui.board_doc', [
+          'uuid' => $board->uuid(),
+          'document' => $row['id'],
+        ])->toString(),
+      ];
+    }
+    return $items;
   }
 
   /**

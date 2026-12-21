@@ -1,0 +1,18 @@
+services:
+  Drupal\ab_document\DocumentContentGuard: {}
+  Drupal\ab_document\DocumentAccessPolicy:
+    arguments:
+      - '@entity_type.manager'
+      - '@Drupal\ab_agent\AgentOperationGate'
+      - '@database'
+  Drupal\ab_document\DocumentService:
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@Drupal\ab_event\EventStoreInterface'
+      - '@Drupal\ab_document\DocumentAccessPolicy'
+      - '@Drupal\ab_document\DocumentContentGuard'
+      - '@transliteration'
+      - '@uuid'
+      - '@datetime.time'
+      - '@cache_tags.invalidator'

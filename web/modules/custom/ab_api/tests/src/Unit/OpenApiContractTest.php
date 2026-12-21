@@ -37,7 +37,7 @@ class OpenApiContractTest extends UnitTestCase {
    */
   public function testExecutionReadOmitsTheLeaseSecret(): void {
     $this->assertSame('3.0.3', $this->document['openapi']);
-    $this->assertSame('1.2.0', $this->document['info']['version']);
+    $this->assertSame('1.4.0', $this->document['info']['version']);
     $paths = $this->document['paths'];
     $this->assertIsArray($paths);
     $path = '/workspaces/{workspace_id}/executions/{execution_id}';
@@ -134,6 +134,22 @@ class OpenApiContractTest extends UnitTestCase {
     $bearer = $this->document['components']['securitySchemes']['bearerAuth']['description'];
     $this->assertIsString($bearer);
     $this->assertStringContainsString('memory:write', $bearer);
+    $this->assertStringContainsString('documents:write', $bearer);
+    $documents = $schemas['Task']['properties']['documents'] ?? NULL;
+    $this->assertIsArray($documents);
+    $this->assertSame(10, $documents['maxItems']);
+    $this->assertSame('#/components/schemas/TaskDocument', $documents['items']['$ref'] ?? NULL);
+    $this->assertArrayHasKey('/workspaces/{workspace_id}/documents', $paths);
+    $markdownLimit = $schemas['DocumentCreate']['properties']['content_markdown'];
+    $this->assertIsArray($markdownLimit);
+    $this->assertSame(262144, $markdownLimit['maxLength']);
+    $this->assertArrayNotHasKey('author_id', $schemas['DocumentCreate']['properties']);
+    $this->assertArrayHasKey('/workspaces/{workspace_id}/agent-manifest', $paths);
+    $manifest = $schemas['AgentManifest']['required'] ?? NULL;
+    $this->assertIsArray($manifest);
+    $this->assertContains('missing_scopes', $manifest);
+    $this->assertContains('guide_markdown', $manifest);
+    $this->assertArrayNotHasKey('lease_token', $schemas['AgentManifest']['properties'] ?? []);
   }
 
 }

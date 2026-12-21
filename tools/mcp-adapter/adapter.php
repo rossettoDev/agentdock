@@ -21,6 +21,7 @@ require __DIR__ . '/src/ApiClientInterface.php';
 require __DIR__ . '/src/CurlApiClient.php';
 require __DIR__ . '/src/Environment.php';
 require __DIR__ . '/src/ProtocolException.php';
+require __DIR__ . '/src/AdapterVersion.php';
 require __DIR__ . '/src/ToolCatalog.php';
 require __DIR__ . '/src/ToolGateway.php';
 require __DIR__ . '/src/StdioServer.php';

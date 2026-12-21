@@ -78,6 +78,8 @@ final class AgentTokenForm extends FormBase {
         AgentTokenScope::EVENTS_READ => $this->t('Ler eventos'),
         AgentTokenScope::MEMORY_READ => $this->t('Ler memória'),
         AgentTokenScope::MEMORY_WRITE => $this->t('Escrever memória'),
+        AgentTokenScope::DOCUMENTS_READ => $this->t('Ler documentos'),
+        AgentTokenScope::DOCUMENTS_WRITE => $this->t('Escrever documentos'),
       ],
     ];
     $form['token_id'] = [

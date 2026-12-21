@@ -76,6 +76,11 @@ final class ToolGateway {
       'publish_memory' => $this->publishMemory($arguments),
       'create_memory_draft' => $this->publishMemory($arguments),
       'revise_memory' => $this->reviseMemory($arguments),
+      'list_documents' => $this->listDocuments($arguments),
+      'get_document' => $this->one($arguments, 'document_id', '/documents/'),
+      'publish_document' => $this->publishDocument($arguments),
+      'revise_document' => $this->reviseDocument($arguments),
+      'get_operating_guide' => $this->operatingGuide($arguments),
       default => throw new ProtocolException(-32602, 'Unknown tool.'),
     };
   }
@@ -317,6 +322,7 @@ final class ToolGateway {
       'priority',
       'human_owner',
       'due_at',
+      'document_ids',
     ]);
     $version = $this->version($arguments);
     $body = ['version' => $version];
@@ -324,6 +330,9 @@ final class ToolGateway {
       $body['title'] = $this->text($arguments, 'title', 255, TRUE);
     }
     $this->taskFields($arguments, $body);
+    if (array_key_exists('document_ids', $arguments)) {
+      $body['document_ids'] = $this->uuidList($arguments['document_ids']);
+    }
     if (count($body) === 1) {
       throw new ProtocolException(-32602, 'Invalid arguments.');
     }
@@ -445,6 +454,131 @@ final class ToolGateway {
   }
 
   /**
+   * Lists documents on one board.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function listDocuments(array $arguments): array {
+    $query = $this->pageQuery($arguments, ['board_id', 'status']);
+    $query['board'] = $this->uuid($arguments, 'board_id');
+    if (array_key_exists('status', $arguments)) {
+      $status = $this->text($arguments, 'status', 16, TRUE);
+      if (!in_array($status, ['published', 'archived'], TRUE)) {
+        throw new ProtocolException(-32602, 'Invalid arguments.');
+      }
+      $query['status'] = $status;
+    }
+    return $this->read('/documents', $query);
+  }
+
+  /**
+   * Publishes a board document. Authorship stays on the process credential.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function publishDocument(array $arguments): array {
+    $this->only($arguments, [
+      'idempotency_key',
+      'board_id',
+      'title',
+      'content_markdown',
+      'slug',
+      'change_reason',
+    ]);
+    $body = [
+      'board_id' => $this->uuid($arguments, 'board_id'),
+      'title' => $this->text($arguments, 'title', 255, TRUE),
+      'content_markdown' => $this->text($arguments, 'content_markdown', 262144, TRUE),
+    ];
+    if (array_key_exists('slug', $arguments)) {
+      $body['slug'] = $this->text($arguments, 'slug', 80, TRUE);
+    }
+    if (array_key_exists('change_reason', $arguments)) {
+      $body['change_reason'] = $this->text($arguments, 'change_reason', 500, FALSE);
+    }
+    return $this->write(
+      '/documents',
+      $body,
+      $this->uuid($arguments, 'idempotency_key'),
+      NULL,
+    );
+  }
+
+  /**
+   * Revises a published document.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function reviseDocument(array $arguments): array {
+    $this->only($arguments, [
+      'document_id',
+      'idempotency_key',
+      'version',
+      'title',
+      'content_markdown',
+      'slug',
+      'change_reason',
+    ]);
+    $version = $this->version($arguments);
+    $body = ['version' => $version];
+    if (array_key_exists('title', $arguments)) {
+      $body['title'] = $this->text($arguments, 'title', 255, TRUE);
+    }
+    if (array_key_exists('content_markdown', $arguments)) {
+      $body['content_markdown'] = $this->text($arguments, 'content_markdown', 262144, TRUE);
+    }
+    if (array_key_exists('slug', $arguments)) {
+      $body['slug'] = $this->text($arguments, 'slug', 80, TRUE);
+    }
+    if (array_key_exists('change_reason', $arguments)) {
+      $body['change_reason'] = $this->text($arguments, 'change_reason', 500, FALSE);
+    }
+    if (count($body) === 1) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
+    return $this->write(
+      '/documents/' . $this->uuid($arguments, 'document_id'),
+      $body,
+      $this->uuid($arguments, 'idempotency_key'),
+      NULL,
+      'PATCH',
+      $version,
+    );
+  }
+
+  /**
+   * Reads a list of document UUIDs.
+   *
+   * @return string[]
+   *   Document UUIDs.
+   */
+  private function uuidList(mixed $value): array {
+    if (!is_array($value) || !array_is_list($value) || count($value) > 10) {
+      throw new ProtocolException(-32602, 'Invalid arguments.');
+    }
+    $ids = [];
+    foreach ($value as $id) {
+      if (!is_string($id)) {
+        throw new ProtocolException(-32602, 'Invalid arguments.');
+      }
+      $ids[] = $this->uuid(['document_id' => $id], 'document_id');
+    }
+    return $ids;
+  }
+
+  /**
    * Chooses the thread path or the task path, never both.
    *
    * @param array<string, mixed> $arguments
@@ -549,6 +683,74 @@ final class ToolGateway {
       $this->uuid($arguments, 'idempotency_key'),
       NULL,
     );
+  }
+
+  /**
+   * Builds MCP initialize instructions from the server guide.
+   *
+   * A transport failure keeps the process usable and tells the agent to
+   * fetch the guide before claiming. An adapter below the server floor
+   * stops the session.
+   */
+  public function instructions(): string {
+    $base = 'This process is one agent credential. It does not store the lease or renew it again. After claim_task, call renew_lease about every heartbeat_interval_seconds; each renew sets expiry to now + lease_ttl_seconds. Use a new idempotency key every time. lease_expired, lease_token_stale or execution_not_active mean re-claim. active_execution is only a live lease; last_execution is history. Closing this process does not cancel an execution. Creating a task leaves it in backlog. Moving a column and approving a task stay human. Call get_operating_guide before operating the board.';
+    try {
+      $manifest = $this->manifest();
+    }
+    catch (\RuntimeException) {
+      return $base . ' The operating guide could not be loaded. Call get_operating_guide before claiming a task.';
+    }
+    $minimum = $manifest['adapter_min_version'] ?? NULL;
+    if (is_string($minimum) && $minimum !== '' && AdapterVersion::below($minimum)) {
+      throw new ProtocolException(-32000, 'Adapter is older than the server floor.');
+    }
+    $text = $base;
+    $guide = $manifest['guide_markdown'] ?? NULL;
+    if (is_string($guide) && trim($guide) !== '') {
+      $text .= "\n\n" . $guide;
+    }
+    $missing = $manifest['missing_scopes'] ?? [];
+    if (is_array($missing) && $missing !== []) {
+      $names = [];
+      foreach ($missing as $scope) {
+        if (is_string($scope) && $scope !== '') {
+          $names[] = $scope;
+        }
+      }
+      if ($names !== []) {
+        $text .= "\n\nFaltam escopos no token: " . implode(', ', $names) . '. Pare e peça a rotação do token com esses escopos. Não assuma tarefa sem eles.';
+      }
+    }
+    return $text;
+  }
+
+  /**
+   * Reads the operating guide. Arguments cannot choose a workspace.
+   *
+   * @param array<string, mixed> $arguments
+   *   Tool arguments.
+   *
+   * @return array<string, mixed>
+   *   MCP tool result.
+   */
+  private function operatingGuide(array $arguments): array {
+    $this->only($arguments, []);
+    return $this->read('/agent-manifest', []);
+  }
+
+  /**
+   * Loads the manifest object, or an empty array when the API rejects it.
+   *
+   * @return array<string, mixed>
+   *   Manifest fields.
+   */
+  private function manifest(): array {
+    $response = $this->client->send('GET', $this->workspacePath('/agent-manifest'), NULL, []);
+    $json = $response['json'];
+    if ($response['status'] >= 200 && $response['status'] < 300 && is_array($json)) {
+      return $json;
+    }
+    return [];
   }
 
   /**

@@ -65,6 +65,44 @@ ab_ui.board_view:
     _user_is_logged_in: 'TRUE'
     uuid: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
+ab_ui.board_docs:
+  path: '/boards/{uuid}/docs'
+  defaults:
+    _controller: '\Drupal\ab_ui\Controller\DocumentController::listing'
+    _title: 'Documentos'
+  requirements:
+    _user_is_logged_in: 'TRUE'
+    uuid: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+ab_ui.board_docs_add:
+  path: '/boards/{uuid}/docs/add'
+  defaults:
+    _form: '\Drupal\ab_ui\Form\DocumentCreateForm'
+    _title: 'Novo documento'
+  requirements:
+    _user_is_logged_in: 'TRUE'
+    uuid: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+ab_ui.board_doc:
+  path: '/boards/{uuid}/docs/{document}'
+  defaults:
+    _controller: '\Drupal\ab_ui\Controller\DocumentController::view'
+    _title: 'Documento'
+  requirements:
+    _user_is_logged_in: 'TRUE'
+    uuid: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+    document: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+ab_ui.board_doc_edit:
+  path: '/boards/{uuid}/docs/{document}/edit'
+  defaults:
+    _form: '\Drupal\ab_ui\Form\DocumentEditForm'
+    _title: 'Editar documento'
+  requirements:
+    _user_is_logged_in: 'TRUE'
+    uuid: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+    document: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
 ab_ui.board_tasks:
   path: '/boards/{uuid}/tasks'
   defaults:

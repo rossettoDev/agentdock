@@ -71,6 +71,19 @@
     {% if dependency_form %}
       {{ dependency_form }}
     {% endif %}
+    {% if documents or document_form %}
+      <h2>{{ 'Documentos'|t }}</h2>
+      {% if documents %}
+        <ul class="ab-task-documents">
+          {% for item in documents %}
+            <li><a href="{{ item.url }}">{{ item.title }}</a> <span>{{ item.slug }}</span></li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if document_form %}
+        {{ document_form }}
+      {% endif %}
+    {% endif %}
     {% if related_memories %}
       <h2>{{ 'Memórias relacionadas'|t }}</h2>
       <ul class="ab-task-related-memories">

@@ -21,6 +21,8 @@ use Drupal\ab_board\TaskVersionConflictException;
 use Drupal\ab_core\Authorization\ActorContext;
 use Drupal\ab_core\Authorization\ScopedOperationDeniedException;
 use Drupal\ab_core\Authorization\WorkspacePermission;
+use Drupal\ab_document\DocumentRejectedException;
+use Drupal\ab_document\DocumentService;
 use Drupal\Core\Database\Connection;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -53,6 +55,8 @@ final class TaskCommands {
     private readonly TaskManager $tasks,
     private readonly AgentOperationGate $gate,
     private readonly Connection $database,
+    private readonly DocumentService $boardDocuments,
+    private readonly DocumentProjection $documentProjection,
   ) {}
 
   /**
@@ -123,16 +127,29 @@ final class TaskCommands {
     $board = $this->catalog->boardIn($request, $workspaceUuid, $this->boardUuid($task), AgentTokenScope::TASKS_WRITE);
     $this->assertMayWrite($actor, $board);
     $expected = $this->version($request);
-    $fields = $this->fields(JsonPayload::object($request->getContent()), FALSE);
+    $body = JsonPayload::object($request->getContent());
+    $hasDocuments = array_key_exists('document_ids', $body);
+    $documentIds = $hasDocuments ? $this->documentIds($body['document_ids']) : [];
+    if ($hasDocuments) {
+      $this->caller->assertScope($actor, AgentTokenScope::DOCUMENTS_READ);
+    }
+    $fields = $this->fields($body, FALSE);
     return $this->idempotency->execute(
       $actor,
       'task.update',
       $taskUuid,
       IdempotencyKey::fromHeader($request->headers->get('Idempotency-Key')),
       $request->getContent(),
-      function () use ($task, $fields, $expected, $actor): StoredResponse {
-        $updated = $this->run(fn (): Task => $this->tasks->update($task, $fields, $expected, $this->agent($actor)));
-        return new StoredResponse(200, $this->encode($this->documents->task($updated)));
+      function () use ($task, $fields, $expected, $actor, $hasDocuments, $documentIds): StoredResponse {
+        $updated = $this->run(function () use ($task, $fields, $expected, $actor, $hasDocuments, $documentIds): Task {
+          $stored = $this->tasks->update($task, $fields, $expected, $this->agent($actor));
+          if ($hasDocuments) {
+            $version = (int) $stored->get('version')->getString();
+            $stored = $this->boardDocuments->replaceTaskDocuments($actor, $stored, $documentIds, $version);
+          }
+          return $stored;
+        });
+        return new StoredResponse(200, $this->encode($this->taskPayload($actor, $updated)));
       },
     );
   }
@@ -200,6 +217,7 @@ final class TaskCommands {
     $allowed = self::CREATE_FIELDS;
     if (!$create) {
       $allowed[] = 'version';
+      $allowed[] = 'document_ids';
     }
     if (array_diff(array_keys($body), $allowed) !== []) {
       throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
@@ -302,6 +320,9 @@ final class TaskCommands {
     catch (TaskTransitionRejectedException) {
       throw new ApiException(409, 'conflict', ProblemDetails::fixedDetail(409));
     }
+    catch (DocumentRejectedException) {
+      throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
+    }
     catch (\InvalidArgumentException) {
       throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
     }
@@ -309,6 +330,52 @@ final class TaskCommands {
       throw new \RuntimeException('The task was not stored.');
     }
     return $task;
+  }
+
+  /**
+   * Reads a replacement document list.
+   *
+   * @return string[]
+   *   Document UUIDs.
+   */
+  private function documentIds(mixed $value): array {
+    if (!is_array($value) || !array_is_list($value)) {
+      throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
+    }
+    if (count($value) > DocumentService::LINKS_MAX) {
+      throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
+    }
+    $ids = [];
+    foreach ($value as $id) {
+      if (!is_string($id) || preg_match('/^[0-9a-f-]{36}$/', $id) !== 1) {
+        throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
+      }
+      $ids[] = $id;
+    }
+    if (count($ids) !== count(array_unique($ids))) {
+      throw new ApiException(422, 'invalid', ProblemDetails::fixedDetail(422));
+    }
+    return $ids;
+  }
+
+  /**
+   * Adds the document list when the caller may read it.
+   *
+   * @return array<string, mixed>
+   *   Public task, optionally with documents.
+   */
+  private function taskPayload(ActorContext $actor, Task $task): array {
+    $data = $this->documents->task($task);
+    $links = $this->boardDocuments->taskDocumentsOrNull($actor, (string) $task->uuid());
+    if ($links === NULL) {
+      return $data;
+    }
+    $items = [];
+    foreach ($links as $link) {
+      $items[] = $this->documentProjection->taskLink($link);
+    }
+    $data['documents'] = $items;
+    return $data;
   }
 
   /**

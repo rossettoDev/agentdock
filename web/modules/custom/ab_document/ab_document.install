@@ -1,0 +1,27 @@
+<?php
+
+/**
+ * @file
+ * Install and update hooks for board architecture documents.
+ */
+
+declare(strict_types=1);
+
+use Drupal\ab_document\DocumentSchema;
+
+/**
+ * Implements hook_schema().
+ */
+function ab_document_schema(): array {
+  $schema['ab_document'] = DocumentSchema::entryTable();
+  $schema['ab_document_revision'] = DocumentSchema::revisionTable();
+  $schema['ab_task_document'] = DocumentSchema::taskLinkTable();
+  return $schema;
+}
+
+/**
+ * Creates document tables on sites that already have the module enabled.
+ */
+function ab_document_update_11001(): string {
+  return DocumentSchema::install();
+}

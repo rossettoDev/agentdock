@@ -6,6 +6,7 @@ namespace Drupal\Tests\ab_api\Unit;
 
 require_once dirname(__DIR__, 7) . '/tools/mcp-adapter/src/ApiClientInterface.php';
 require_once dirname(__DIR__, 7) . '/tools/mcp-adapter/src/ProtocolException.php';
+require_once dirname(__DIR__, 7) . '/tools/mcp-adapter/src/AdapterVersion.php';
 require_once dirname(__DIR__, 7) . '/tools/mcp-adapter/src/ToolCatalog.php';
 require_once dirname(__DIR__, 7) . '/tools/mcp-adapter/src/ToolGateway.php';
 require_once dirname(__DIR__, 7) . '/tools/mcp-adapter/src/StdioServer.php';
@@ -61,6 +62,11 @@ class McpAdapterTest extends UnitTestCase {
       'publish_memory',
       'create_memory_draft',
       'revise_memory',
+      'list_documents',
+      'get_document',
+      'publish_document',
+      'revise_document',
+      'get_operating_guide',
     ], $names);
 
     $client = new RecordingClient();
@@ -268,6 +274,61 @@ class McpAdapterTest extends UnitTestCase {
   }
 
   /**
+   * Document tools call the document routes and never choose an author.
+   */
+  public function testDocumentToolsMapOntoTheApi(): void {
+    $client = new RecordingClient();
+    $gateway = new ToolGateway($client, self::WORKSPACE);
+    $board = '22222222-2222-4222-8222-222222222222';
+    $task = '33333333-3333-4333-8333-333333333333';
+    $document = '88888888-8888-4888-8888-888888888888';
+    $key = '55555555-5555-4555-8555-555555555555';
+    $prefix = '/workspaces/' . self::WORKSPACE;
+
+    $gateway->call('list_documents', ['board_id' => $board]);
+    $gateway->call('get_document', ['document_id' => $document]);
+    $gateway->call('publish_document', [
+      'idempotency_key' => $key,
+      'board_id' => $board,
+      'title' => 'Arquitetura',
+      'content_markdown' => 'O quadro é a fronteira.',
+    ]);
+    $gateway->call('revise_document', [
+      'document_id' => $document,
+      'idempotency_key' => $key,
+      'version' => 1,
+      'content_markdown' => 'Texto revisto.',
+    ]);
+    $gateway->call('update_task', [
+      'task_id' => $task,
+      'idempotency_key' => $key,
+      'version' => 3,
+      'document_ids' => [$document],
+    ]);
+
+    $paths = array_column($client->calls, 'path');
+    $this->assertSame([
+      $prefix . '/documents?board=' . $board,
+      $prefix . '/documents/' . $document,
+      $prefix . '/documents',
+      $prefix . '/documents/' . $document,
+      $prefix . '/tasks/' . $task,
+    ], $paths);
+    $this->assertSame('POST', $client->calls[2]['method']);
+    $this->assertStringNotContainsString('author_id', (string) $client->calls[2]['body']);
+    $this->assertStringContainsString('"board_id":"' . $board . '"', (string) $client->calls[2]['body']);
+    $this->assertSame('PATCH', $client->calls[3]['method']);
+    $this->assertSame('1', $client->calls[3]['headers']['If-Match']);
+    $this->assertSame('PATCH', $client->calls[4]['method']);
+    $this->assertStringContainsString('"document_ids":["' . $document . '"]', (string) $client->calls[4]['body']);
+
+    $client->calls = [];
+    $gateway->call('get_operating_guide', []);
+    $this->assertSame('GET', $client->calls[0]['method']);
+    $this->assertSame($prefix . '/agent-manifest', $client->calls[0]['path']);
+  }
+
+  /**
    * Closing stdin and a cancelled notification do not call the API.
    */
   public function testSessionEndDoesNotTouchAnExecution(): void {
@@ -302,8 +363,11 @@ class McpAdapterTest extends UnitTestCase {
     rewind($input);
     $server = new StdioServer(new ToolGateway($client, self::WORKSPACE), $input, $output);
     $this->assertSame(0, $server->serve());
-    $this->assertCount(1, $client->calls);
+    $this->assertCount(2, $client->calls);
     $this->assertSame('GET', $client->calls[0]['method']);
+    $this->assertSame('/workspaces/' . self::WORKSPACE . '/agent-manifest', $client->calls[0]['path']);
+    $this->assertSame('GET', $client->calls[1]['method']);
+    $this->assertSame('/workspaces/' . self::WORKSPACE . '/boards', $client->calls[1]['path']);
     rewind($output);
     $raw = stream_get_contents($output);
     $this->assertIsString($raw);
@@ -319,6 +383,8 @@ class McpAdapterTest extends UnitTestCase {
     $this->assertStringContainsString('lease_ttl_seconds', $instructions);
     $this->assertStringContainsString('new idempotency key', $instructions);
     $this->assertStringContainsString('lease_expired', $instructions);
+    $this->assertStringContainsString('get_operating_guide', $instructions);
+    $this->assertSame('1.1.0', $decoded[0]['result']['serverInfo']['version']);
     $renew = NULL;
     foreach ($decoded[1]['result']['tools'] as $tool) {
       if (($tool['name'] ?? NULL) === 'renew_lease') {
@@ -351,6 +417,37 @@ class McpAdapterTest extends UnitTestCase {
     $this->assertIsString($failedRaw);
     $this->assertStringNotContainsString('secret-token-value', $failedRaw);
     $this->assertStringContainsString('The HTTP call failed.', $failedRaw);
+  }
+
+  /**
+   * An adapter below the server floor refuses initialize.
+   */
+  public function testOldAdapterStopsAtInitialize(): void {
+    $client = new RecordingClient();
+    $client->response = ['status' => 200, 'json' => [
+      'adapter_min_version' => '9.0.0',
+      'guide_markdown' => 'Guia novo.',
+      'missing_scopes' => [],
+    ]];
+    $input = fopen('php://memory', 'r+');
+    $output = fopen('php://memory', 'r+');
+    $this->assertIsResource($input);
+    $this->assertIsResource($output);
+    fwrite($input, json_encode($this->request(1, 'initialize', [
+      'protocolVersion' => '2025-06-18',
+      'capabilities' => new \stdClass(),
+      'clientInfo' => ['name' => 'test', 'version' => '0'],
+    ])) . "\n");
+    rewind($input);
+    $server = new StdioServer(new ToolGateway($client, self::WORKSPACE), $input, $output);
+    $this->assertSame(0, $server->serve());
+    rewind($output);
+    $raw = stream_get_contents($output);
+    $this->assertIsString($raw);
+    $decoded = json_decode(trim($raw), TRUE);
+    $this->assertIsArray($decoded);
+    $this->assertSame(-32000, $decoded['error']['code'] ?? NULL);
+    $this->assertSame('Adapter is older than the server floor.', $decoded['error']['message'] ?? NULL);
   }
 
   /**

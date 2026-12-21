@@ -1,0 +1,30 @@
+{#
+/**
+ * @file
+ * Lists architecture documents of one board.
+ */
+#}
+<div class="ab-document-list">
+  <p><a href="{{ back_url }}">{{ 'Voltar ao quadro'|t }}</a></p>
+  <h2>{{ board_label }}</h2>
+  <nav class="ab-document-filters" aria-label="{{ 'Filtros dos documentos'|t }}">
+    <a href="{{ published_url }}"{% if not archived %} aria-current="page"{% endif %}>{{ 'Publicados'|t }}</a>
+    <a href="{{ archived_url }}"{% if archived %} aria-current="page"{% endif %}>{{ 'Arquivados'|t }}</a>
+  </nav>
+  {% if add_url %}
+    <p><a class="ab-button" href="{{ add_url }}">{{ 'Novo documento'|t }}</a></p>
+  {% endif %}
+  {% if empty %}
+    <p class="ab-state--empty" role="status">{{ 'Nenhum documento neste quadro.'|t }}</p>
+  {% else %}
+    <ul>
+      {% for item in items %}
+        <li>
+          <a href="{{ item.url }}">{{ item.title }}</a>
+          <span>{{ item.slug }}</span>
+          <span>{{ item.status }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</div>
